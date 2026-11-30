@@ -1,0 +1,25 @@
+# (RAIN 53) MPE on (48 semitones); on the MPE page SELECT + white keys 9 and 16: member channels 9-16. A note on
+# channel 2 bent up a quarter (an octave as MPE): not MPE any more, the sound's own bend range; the same on channel 10: MPE
+3000 midi 0xC0 42 0
+3100 btn 7
+3200 btn 7
+3300 btn 7
+3400 enc 2 1
+3420 enc 2 1
+3440 enc 2 1
+3460 enc 2 1
+3500 btndown 3
+3550 keys 0x4000
+3600 keys 0
+3650 keys 0x4000000
+3700 keys 0
+3750 btnup 3
+3800 shot
+4000 midi 0xE1 0 80
+4050 midi 0x91 60 100
+4900 midi 0x81 60 0
+4950 midi 0xE1 0 64
+5300 midi 0xE9 0 80
+5350 midi 0x99 60 100
+6200 midi 0x89 60 0
+6600 end
