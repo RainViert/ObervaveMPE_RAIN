@@ -8,7 +8,7 @@ OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
 
 - Room for what comes, nothing heard changed:
-  - Out of the 96 KB of RAM into the (zeroed) pool: the screen mirror's queue (16 KB), the flash sector buffer (4 KB),
+  - Out of the 96 KB of RAM into the (zeroed) pool: the screen mirror's queue (16 KB, now 8 KB), the flash sector buffer (4 KB),
     the programs (8 KB) and the slots' sounds (4.7 KB).
   - A sound's sub oscillator and LFO 2 packed: level, LFO 2's rate and one byte for the small values; three spare
     bytes left free. Sounds saved with rain51-53 still read as they were (written anew when edited).
