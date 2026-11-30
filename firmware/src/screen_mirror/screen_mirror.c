@@ -15,7 +15,7 @@
 #define SM_MESSAGE 70u
 #define SM_TIMEOUT 3000u
 
-static uint8_t buffer[SM_BUFFER];
+static uint8_t buffer[SM_BUFFER] __attribute__((section(".pool")));   /* (RAIN 54) out of the 96 KB: the pool is zeroed too */
 static unsigned length, sent, on, hello, full;
 static uint32_t heard;
 

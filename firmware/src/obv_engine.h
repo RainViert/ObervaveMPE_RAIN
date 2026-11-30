@@ -364,7 +364,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
             if (vc[i].gate && vc[i].part == part && vc[i].note != note) break;
         if (i == NV) {                          /* the first key of a chord restarts the LFO */
             pt[part].lfo_ph = 0;
-            if (pt[part].p->v[PX_OK] == PX_MAGIC && pt[part].p->v[PX_L2_SYNC] == 1u) pt[part].lfo2_ph = 0;   /* (RAIN 52) */
+            if (px_l2_sync(pt[part].p)) pt[part].lfo2_ph = 0;   /* (RAIN 52) */
         }
     }
 }
@@ -682,11 +682,11 @@ static void lfo_tick(part_t *g)
     g->lfo_ph += inc;
     if (g->lfo_ph < old) { g->lfo_rnd_a = g->lfo_rnd_b; g->lfo_rnd_b = xorshift(&rnd_state); }
     g->lfo_val = lfo_shape(g, g->lfo_ph, g->p->v[P_LFO_SHAPE]);
-    if (g->p->v[PX_OK] == PX_MAGIC) {           /* (RAIN 52) LFO 2 */
-        uint32_t i2 = LFO_INC[g->p->v[PX_L2_RATE] & 127u], o2 = g->lfo2_ph;
+    if (px_on(g->p)) {                          /* (RAIN 52) LFO 2 */
+        uint32_t i2 = LFO_INC[px_l2_rate(g->p)], o2 = g->lfo2_ph;
         g->lfo2_ph += i2;
         if (g->lfo2_ph < o2) { g->lfo2_rnd_a = g->lfo2_rnd_b; g->lfo2_rnd_b = xorshift(&rnd_state); }
-        g->lfo2_val = lfo_shape_r(g->lfo2_rnd_a, g->lfo2_rnd_b, g->lfo2_ph, g->p->v[PX_L2_SHAPE] % 6u);
+        g->lfo2_val = lfo_shape_r(g->lfo2_rnd_a, g->lfo2_rnd_b, g->lfo2_ph, px_l2_shape(g->p));
     } else g->lfo2_val = 0;
 }
 
@@ -711,11 +711,11 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     d = pv[P_O1_LVL]; g->lvl1 = (d * d) >> 7;
     d = pv[P_O2_LVL]; g->lvl2 = (d * d) >> 7;
     d = pv[P_NOISE]; g->lvln = (d * d) >> 7;
-    if (pv[PX_OK] == PX_MAGIC && pv[PX_SUB_LVL] && pv[PX_SUB_LVL] <= 127u) {   /* (RAIN 51) */
+    if (px_sub_lvl(g->p)) {                     /* (RAIN 51) */
         static const uint8_t SW[3] = {OSC_PLS, OSC_SAW, OSC_SIN};
-        d = pv[PX_SUB_LVL]; g->lvls = (d * d) >> 7;
-        g->sub_sh = pv[PX_SUB_OCT] ? 2u : 1u;
-        g->sub_w = SW[pv[PX_SUB_WAVE] % 3u];
+        d = (int32_t)px_sub_lvl(g->p); g->lvls = (d * d) >> 7;
+        g->sub_sh = px_sub_oct(g->p) ? 2u : 1u;
+        g->sub_w = SW[px_sub_wave(g->p)];
     } else g->lvls = 0;
     d = pv[P_DRIVE]; g->drive_q12 = 4096 + (d * d * 15 * 4096 / 16129);   /* 1 .. 16 into the filter's input stage */
     g->cut_sm += ((pv[P_CUTOFF] << 8) - g->cut_sm) >> 6;   /* tau = 64 blocks = 23 ms */

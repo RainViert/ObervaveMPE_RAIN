@@ -191,7 +191,7 @@ static int set_rc;                              /* (RAIN) the settings' load */
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
 _Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
 _Static_assert(NPSECT * PS_N >= NPROG, "too few program sectors");
-static psect_t psect[NPSECT];
+static psect_t psect[NPSECT] __attribute__((section(".pool")));   /* (RAIN 54: in the pool) */
 static uint32_t ps_dirty;                       /* bit i: program sector i to save */
 
 static uint32_t page = PG_PERFORM, hold;       /* hold: bit t = track t's HOLD */
@@ -341,9 +341,9 @@ static int is_a_only(uint32_t p) { return p >= P_CHO_RATE && p <= P_REV_MIX; }  
 static void px_init(patch_t *sp)
 {
     if (sp->v[PX_OK] == PX_MAGIC) return;
-    sp->v[PX_SUB_LVL] = 0; sp->v[PX_SUB_OCT] = 0; sp->v[PX_SUB_WAVE] = 0;
-    sp->v[PX_L2_RATE] = 40; sp->v[PX_L2_SHAPE] = 0; sp->v[PX_L2_SYNC] = 0;
-    sp->v[PX_OK] = PX_MAGIC;
+    if (sp->v[PX_OK] == PX_MAGIC1)              /* (RAIN 54) rain51/52's layout: packed */
+        px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), px_l2_rate(sp), px_l2_shape(sp), px_l2_sync(sp));
+    else px_set(sp, 0, 0, 0, 40, 0, 0);
 }
 static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[seq_trk % NTRK]; }
 static uint32_t ed_prog(void) { return trk_prog[seq_trk % NTRK]; }
@@ -498,7 +498,7 @@ static int slot_load_rn(uint32_t i, void *a, uint32_t na, psnd_t *b)   /* (RAIN 
     memset(b->mx.rn, 0, sizeof b->mx.rn); memset(b->mx.mm, 0, sizeof b->mx.mm); b->mx.mm_ok = 0;
     return 0;
 }
-static psnd_t psnd[NPAT], psnd_tmp;              /* psnd[n]: slot n's set as saved (or, never saved, as it was first played) */
+static psnd_t psnd[NPAT] __attribute__((section(".pool"))), psnd_tmp __attribute__((section(".pool")));   /* (RAIN 54: in the pool) */              /* psnd[n]: slot n's set as saved (or, never saved, as it was first played) */
 static psnd_t clip_snd;                         /* MEMORY's COPY: the sounds and mix (the steps in clip_pat) */
 static pattern_t clip_pat __attribute__((section(".pool")));
 static int bytes_same(const void *a, const void *b, uint32_t n) { const uint8_t *x = a, *y = b; while (n--) if (*x++ != *y++) return 0; return 1; }
@@ -1260,21 +1260,20 @@ static void draw_page(void)
             static const char *const SL[4] = {"WAVE", "OCTAVE", "LEVEL", ""};
             static const char *const SWN[3] = {"SQUARE", "SAW", "SINE"};
             const patch_t *sp = &live_p[seq_trk % NPART];
-            uint32_t ok = sp->v[PX_OK] == PX_MAGIC, lv = ok ? sp->v[PX_SUB_LVL] % 128u : 0u;
+            uint32_t lv = px_sub_lvl(sp);
             k[i].label = SL[i];
             k[i].present = i < 3u;
-            if (!i) { uint32_t w = ok ? sp->v[PX_SUB_WAVE] % 3u : 0u; scat(k[i].value, SWN[w]); k[i].v = w; k[i].max = 2; }
-            else if (i == 1u) { uint32_t o = ok && sp->v[PX_SUB_OCT] ? 1u : 0u; scat(k[i].value, o ? "-2" : "-1"); k[i].v = o; k[i].max = 1; }
+            if (!i) { uint32_t w = px_sub_wave(sp); scat(k[i].value, SWN[w]); k[i].v = w; k[i].max = 2; }
+            else if (i == 1u) { uint32_t o = px_sub_oct(sp); scat(k[i].value, o ? "-2" : "-1"); k[i].v = o; k[i].max = 1; }
             else if (i == 2u) { if (lv) fmt_u(k[i].value, lv); else scat(k[i].value, "OFF"); k[i].v = lv; k[i].max = 127; }
         } else if (page == PG_LFOB && !layer && !SMK_PAD_HELD) {   /* (RAIN 52) LFO 2 of the track's sound */
             static const char *const LL2[4] = {"SHAPE", "RATE", "SYNC", ""};
             const patch_t *sp = &live_p[seq_trk % NPART];
-            uint32_t ok = sp->v[PX_OK] == PX_MAGIC;
             k[i].label = LL2[i];
             k[i].present = i < 3u;
-            if (!i) { uint32_t w = ok ? sp->v[PX_L2_SHAPE] % 6u : 0u; param_value(k[i].value, P_LFO_SHAPE, w); k[i].v = w; k[i].max = 5; }
-            else if (i == 1u) { uint32_t r = ok ? sp->v[PX_L2_RATE] & 127u : 40u; param_value(k[i].value, P_LFO_RATE, r); k[i].v = r; k[i].max = 127; }
-            else if (i == 2u) { uint32_t y = ok && sp->v[PX_L2_SYNC] == 1u; scat(k[i].value, y ? "KEY" : "FREE"); k[i].v = y; k[i].max = 1; }
+            if (!i) { uint32_t w = px_l2_shape(sp); param_value(k[i].value, P_LFO_SHAPE, w); k[i].v = w; k[i].max = 5; }
+            else if (i == 1u) { uint32_t r = px_l2_rate(sp); param_value(k[i].value, P_LFO_RATE, r); k[i].v = r; k[i].max = 127; }
+            else if (i == 2u) { uint32_t y = px_l2_sync(sp); scat(k[i].value, y ? "KEY" : "FREE"); k[i].v = y; k[i].max = 1; }
         } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) how REC records */
             static const char *const RCL[4] = {"REC", "MPE", "MIDI IN", ""};
             k[i].label = RCL[i];
@@ -3171,17 +3170,20 @@ static void app_main(void)
             } else if (page == PG_SUB && !layer && !SMK_PAD_HELD) {   /* (RAIN 51) */
                 patch_t *sp = &live_p[seq_trk % NPART];
                 px_init(sp);
-                if (k == 0) sp->v[PX_SUB_WAVE] = (uint8_t)clampi((int32_t)(sp->v[PX_SUB_WAVE] % 3u) + e, 0, 2);
-                else if (k == 1) sp->v[PX_SUB_OCT] = e > 0 ? 1u : 0u;
-                else if (k == 2) sp->v[PX_SUB_LVL] = (uint8_t)clampi((int32_t)(sp->v[PX_SUB_LVL] % 128u) + e, 0, 127);
+                {   uint32_t lv = px_sub_lvl(sp), oc = px_sub_oct(sp), wv = px_sub_wave(sp);
+                    if (k == 0) wv = (uint32_t)clampi((int32_t)wv + e, 0, 2);
+                    else if (k == 1) oc = e > 0 ? 1u : 0u;
+                    else if (k == 2) lv = (uint32_t)clampi((int32_t)lv + e, 0, 127);
+                    px_set(sp, lv, oc, wv, px_l2_rate(sp), px_l2_shape(sp), px_l2_sync(sp)); }
                 trk_edited[seq_trk % NTRK] = 1;
             } else if (page == PG_LFOB && !layer && !SMK_PAD_HELD) {   /* (RAIN 52) */
                 patch_t *sp = &live_p[seq_trk % NPART];
                 px_init(sp);
-                if (sp->v[PX_L2_SYNC] > 1u) sp->v[PX_L2_SYNC] = 0;   /* (rain51's patches: spaces there) */
-                if (k == 0) sp->v[PX_L2_SHAPE] = (uint8_t)clampi((int32_t)(sp->v[PX_L2_SHAPE] % 6u) + e, 0, 5);
-                else if (k == 1) sp->v[PX_L2_RATE] = (uint8_t)clampi((int32_t)(sp->v[PX_L2_RATE] & 127u) + e, 0, 127);
-                else if (k == 2) sp->v[PX_L2_SYNC] = e > 0 ? 1u : 0u;
+                {   uint32_t sh = px_l2_shape(sp), ra = px_l2_rate(sp), sy = px_l2_sync(sp);
+                    if (k == 0) sh = (uint32_t)clampi((int32_t)sh + e, 0, 5);
+                    else if (k == 1) ra = (uint32_t)clampi((int32_t)ra + e, 0, 127);
+                    else if (k == 2) sy = e > 0 ? 1u : 0u;
+                    px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), ra, sh, sy); }
                 trk_edited[seq_trk % NTRK] = 1;
             } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) */
                 if (k == 0) set.rec_mode = e > 0 ? 1u : 0u;
