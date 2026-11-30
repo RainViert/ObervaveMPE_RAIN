@@ -233,7 +233,7 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 }
 static int sector_load(uint32_t at, void *p, uint32_t n)   /* 0: loaded; else p is untouched */
 {
-    static uint8_t buf[SETTINGS_MAX];
+    static uint8_t buf[SETTINGS_MAX] __attribute__((section(".pool")));   /* (RAIN 54) */
     uint32_t h[3];
     if (!flash_ok || n > sizeof buf || st_read(at, h, sizeof h) || h[0] != SETTINGS_MAGIC || h[1] != n)
         return -1;

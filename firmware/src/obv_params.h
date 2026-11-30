@@ -23,19 +23,19 @@ enum {
 };
 #define PATCH_NAME 10u
 #define PATCH_BYTES 80u                         /* NPARAM values, the name at NPARAM, the rest spare */
-/* (RAIN 51) the sub oscillator lives in the patch's spare bytes, after the name (the name stays where it was: every
- * sound and slot saved before reads as it did). They count only with PX_OK = PX_MAGIC (spare bytes held spaces) */
+/* (RAIN 51/52/54) the sub oscillator and LFO 2 live in the patch's spare bytes, after the name (the name stays where
+ * it was: every sound and slot saved before reads as it did). They count only with PX_OK a magic (spare bytes held
+ * spaces). (RAIN 54) packed: level, LFO 2's rate and one byte of small values; three bytes left free (PX_FREE). The
+ * rain51/52 layout (PX_MAGIC1, a byte each) is still read; a sound edited is written anew */
 #define PX_SUB_LVL (NPARAM + PATCH_NAME)        /* 0..127, 0 = none */
-#define PX_SUB_OCT (PX_SUB_LVL + 1u)            /* 0: an octave below OSC 1, 1: two */
-#define PX_SUB_WAVE (PX_SUB_LVL + 2u)           /* 0 SQUARE, 1 SAW, 2 SINE */
-#define PX_LFO2 (PX_SUB_LVL + 3u)
-#define PX_L2_RATE (PX_LFO2)                  /* (RAIN 52) LFO 2: its rate (as LFO's RATE), */
-#define PX_L2_SHAPE (PX_LFO2 + 1u)              /* its shape (as LFO's SHAPE), */
-#define PX_L2_SYNC (PX_LFO2 + 2u)               /* 1: restarted by the first key of a chord */
+#define PX_L2_RATE (PX_SUB_LVL + 1u)            /* LFO 2's rate (as LFO's RATE) */
+#define PX_FLAGS (PX_SUB_LVL + 2u)              /* bit 0 sub -2 oct, 1-2 sub wave (SQUARE, SAW, SINE), 3-5 LFO 2 shape, 6 LFO 2 KEY sync */
+#define PX_FREE (PX_SUB_LVL + 3u)               /* PX_FREE .. PX_OK - 1: free for what comes */
 #define PX_OK (PATCH_BYTES - 1u)
-#define PX_MAGIC 0x5Bu
-#if PX_L2_SYNC >= PX_OK
-#error "no room for the sub oscillator"
+#define PX_MAGIC 0x5Cu
+#define PX_MAGIC1 0x5Bu                         /* rain51/52: 74 sub oct, 75 sub wave, 76 LFO 2 rate, 77 its shape, 78 its sync */
+#if PX_FREE >= PX_OK
+#error "no room for the sub oscillator and LFO 2"
 #endif
 #if NPARAM + PATCH_NAME > PATCH_BYTES
 #error "the patch outgrew PATCH_BYTES"
@@ -176,6 +176,21 @@ static const page_t PAGE[NPAGE] = {
 };
 
 typedef struct { uint8_t v[PATCH_BYTES]; } patch_t;   /* v[0..NPARAM) the parameters, v[NPARAM..] the name */
+static uint32_t px_on(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC || p->v[PX_OK] == PX_MAGIC1; }   /* (RAIN 54) */
+static uint32_t px_sub_lvl(const patch_t *p) { return px_on(p) && p->v[PX_SUB_LVL] <= 127u ? p->v[PX_SUB_LVL] : 0u; }
+static uint32_t px_sub_oct(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? p->v[PX_FLAGS] & 1u : p->v[PX_OK] == PX_MAGIC1 && p->v[PX_SUB_LVL + 1u] ? 1u : 0u; }
+static uint32_t px_sub_wave(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? (p->v[PX_FLAGS] >> 1 & 3u) % 3u : p->v[PX_OK] == PX_MAGIC1 ? p->v[PX_SUB_LVL + 2u] % 3u : 0u; }
+static uint32_t px_l2_rate(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? p->v[PX_L2_RATE] & 127u : p->v[PX_OK] == PX_MAGIC1 ? p->v[PX_SUB_LVL + 3u] & 127u : 40u; }
+static uint32_t px_l2_shape(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? (p->v[PX_FLAGS] >> 3 & 7u) % 6u : p->v[PX_OK] == PX_MAGIC1 ? p->v[PX_SUB_LVL + 4u] % 6u : 0u; }
+static uint32_t px_l2_sync(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? p->v[PX_FLAGS] >> 6 & 1u : p->v[PX_OK] == PX_MAGIC1 && p->v[PX_SUB_LVL + 5u] == 1u; }
+static void px_set(patch_t *p, uint32_t lvl, uint32_t oct, uint32_t wave, uint32_t rate, uint32_t shape, uint32_t sync)
+{                                               /* (RAIN 54) written always in the packed layout */
+    p->v[PX_SUB_LVL] = (uint8_t)(lvl & 127u);
+    p->v[PX_L2_RATE] = (uint8_t)(rate & 127u);
+    p->v[PX_FLAGS] = (uint8_t)((oct & 1u) | (wave % 3u) << 1 | (shape % 6u) << 3 | (sync & 1u) << 6);
+    p->v[PX_FREE] = p->v[PX_FREE + 1u] = p->v[PX_FREE + 2u] = 0;
+    p->v[PX_OK] = PX_MAGIC;
+}
 
 static void patch_defaults(patch_t *p)
 {
