@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain53 – 2026-11-30
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- MPE's member channels can be set (2-16 at first): on the MPE or MPE + CHANNELS page, SELECT held and two white keys
+  one after the other (the white keys are channels 1-16): the first is the lowest channel, the second the highest
+  (9 then 16: channels 9-16, the same key twice: one channel). Kept with the settings; the MPE page's header shows it
+  ("CH 9-16"). Channels outside the range are ordinary channels again (the main channel, a track's own).
+
 ## 3.5-rain52 – 2026-11-25
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

@@ -81,6 +81,7 @@ static struct {
     int8_t kit_tune[NTRK][12]; uint8_t ktune_ok;   /* (RAIN 33) each kit key's tuning in semitones (-24..+24), with the slots */
     uint8_t rec_mode, mpe_rec, recm_ok;         /* (RAIN 38) REC: 0 OVERDUB, 1 REPLACE; MPE REC: 0 NOTES (an MPE pattern), 1 TRACK */
     uint8_t rec_own, rown_ok;                   /* (RAIN 40) MIDI IN while REC: 0 ALL CH (any channel to the track recording), 1 OWN CH */
+    uint8_t mpe_lo, mpe_hi, mpech_ok;           /* (RAIN 53) MPE's member channels, lo..hi (1..16): 2..16 at first */
 } set;
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
@@ -88,6 +89,7 @@ static struct {
 #define KTUNE_OK 0x5Cu
 #define RECM_OK 0x6Eu
 #define ROWN_OK 0x7Fu
+#define MPECH_OK 0x8Du
 static char c1_text[40], c1_text2[40] = "SECOND CORE";                        /* (RAIN 22) the last failure in words, shown again on SELECT */
 static uint8_t c1_why;                          /* (RAIN 19) why the second core failed this power-on (0: it did not) */
 #ifndef OBV_HOST
@@ -202,6 +204,7 @@ static uint32_t mix_row;                        /* the mixer page's knobs: 0 LEV
 enum { REC_OFF, REC_READY, REC_ON };            /* REC: off, armed (the first note starts the loop), recording */
 static uint32_t seq_trk, seq_cur[NTRK], seq_pg[NTRK], rec, pat_edited, seq_back = PG_PERFORM;
 static const char *rec_bar(uint32_t t);        /* (RAIN 39) */
+static const char *mpe_ch_txt(void);           /* (RAIN 53) */
 static uint32_t rec_down, rec_down_t, beat_seen, beat_t;   /* rec_down: REC held since rec_down_t */
 static uint32_t rec_wait;                       /* a track + 1 that REC waits for: it records from its start on the bar */
 static struct { uint16_t step; uint32_t t; } rec_open[128];   /* a recorded note still held: where and when it began */
@@ -1353,7 +1356,7 @@ static void draw_page(void)
             c1_tag2[5] = (char)('0' + (c1_reached < 3u ? c1_reached : 0u));
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
             cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
         }
     }
 }
@@ -2357,12 +2360,35 @@ static void bars_set(uint32_t a, uint32_t b)    /* track seq_trk plays bars a..b
     say(m);
     dirty_steps = dirty_page = dirty_tags = 1;
 }
+static const char *mpe_ch_txt(void)            /* (RAIN 53) the MPE page's header: "CH 2-16" */
+{
+    static char b[12];
+    b[0] = 0; scat(b, "CH "); fmt_u(b + slen(b), set.mpe_lo);
+    if (set.mpe_hi != set.mpe_lo) { scat(b, "-"); fmt_u(b + slen(b), set.mpe_hi); }
+    return b;
+}
+static void mpe_ch_set(uint32_t a, uint32_t b)   /* (RAIN 53) MPE's member channels a..b */
+{
+    static char m[24];
+    set.mpe_lo = (uint8_t)(a < b ? a : b); set.mpe_hi = (uint8_t)(a < b ? b : a); set.mpech_ok = MPECH_OK;
+    set_dirty = 1; set_t = fm1_ms;
+    m[0] = 0; scat(m, "MPE CHANNELS "); fmt_u(m + slen(m), set.mpe_lo);
+    if (set.mpe_hi != set.mpe_lo) { scat(m, "-"); fmt_u(m + slen(m), set.mpe_hi); }
+    say(m);
+    dirty_hdr = dirty_page = 1;
+}
 static void sel_len_key(uint32_t k)
 {
     static char m[28];
-    uint32_t n = white_bar(k);
+    uint32_t n = white_bar(k), mp = page == PG_MPE || page == PG_MPE2;
     sel_used = 1;
     if (!n) return;
+    if (mp) {                                   /* (RAIN 53) on the MPE pages: the white keys are channels 1-16 */
+        if (!sel_first) { sel_first = n; m[0] = 0; scat(m, "MPE FROM CH "); fmt_u(m + slen(m), n); scat(m, " TO ?"); say(m); return; }
+        mpe_ch_set(sel_first, n);
+        sel_first = 0;
+        return;
+    }
     if (!sel_first) {                           /* the first bar: shown, set with the next key (or SELECT let go) */
         sel_first = n;
         m[0] = 0; scat(m, "FROM BAR "); fmt_u(m + slen(m), n); scat(m, " TO ?");
@@ -2422,6 +2448,8 @@ static void rec_from(uint32_t t, uint32_t on, uint32_t note, uint32_t vel)
     if (rec && t == seq_trk % NTRK && rec_keys()) { rec_note(on, note, vel); dirty_steps = 1; }
     if (!on) ctl_live_hold[t % NTRK][note >> 5 & 3u] &= ~(1u << (note & 31u));   /* (let go: the sequencer's again) */
 }
+/* (RAIN 53) a channel (1..16) MPE's: MPE on and the channel within its member range */
+#define MPE_CH(ch) (ctl_mpe_range && (ch) >= set.mpe_lo && (ch) <= set.mpe_hi)
 static void midi_in(uint32_t notes_only)
 {
     uint8_t st, d1, d2;
@@ -2465,7 +2493,7 @@ static void midi_in(uint32_t notes_only)
         }
         if (st == 0xFCu) { ctl_seq_run = 0; ctl_ext_lock = 0; dirty_tags = dirty_steps = 1; continue; }
         if (st >= 0xF0u) continue;
-        if (rec && !set.rec_own && (kind == 0x80u || kind == 0x90u) && !(seq_trk % NTRK == 0u && ctl_mpe_range && ch > 1u)) {
+        if (rec && !set.rec_own && (kind == 0x80u || kind == 0x90u) && !(seq_trk % NTRK == 0u && MPE_CH(ch))) {
             /* (RAIN 40) REC armed or recording: a note on any channel plays and records on the track recording (track
              * A with MPE: its member channels keep their own way, with their expression) */
             if (kind == 0x90u && d2) note_in(1, d1, d2);
@@ -2490,7 +2518,7 @@ static void midi_in(uint32_t notes_only)
                 continue;
             }
         }
-        if (ctl_mpe_range && ch > 1u) {         /* (RAIN) MPE: channels 2..16 are track A's notes, each its own */
+        if (MPE_CH(ch)) {                       /* (RAIN) MPE: the member channels (2..16, RAIN 53: as set) are track A's notes, each its own */
             uint32_t c = (ch - 1u) & 15u;
             if (kind == 0x90u && d2) {
                 note_event_ch(0, 1, d1, d2, c); rec_from(0, 1, d1, d2);
@@ -2677,7 +2705,7 @@ static void app_main(void)
         {                                       /* (RAIN) the settings of an earlier RAIN (or OberVave's own): kept, the
                                                  * newer bytes from zero (their ok bytes then set the defaults below) */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-            const uint32_t SZ[12] = {sizeof set, SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
+            const uint32_t SZ[13] = {sizeof set, SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
             uint32_t z;
             for (z = 0; z < 9u; z++) {
                 set_rc = settings_load(&set, SZ[z]);
@@ -2731,6 +2759,7 @@ static void app_main(void)
     if (set.rain10_ok != RAIN10_OK) { memset(set.mm_prog, 0, sizeof set.mm_prog); set.rain10_ok = RAIN10_OK; }   /* (RAIN 10) */
     if (set.rain18_ok != RAIN18_OK || set.cores2 > 1u) { set.cores2 = 0; set.rain18_ok = RAIN18_OK; }   /* (RAIN 18) one core */
     if (set.kit_ok != KIT_OK) { memset(set.kit, 0, sizeof set.kit); set.kit_ok = KIT_OK; }   /* (RAIN 31) the kits' defaults */
+    if (set.mpech_ok != MPECH_OK || !set.mpe_lo || set.mpe_hi > 16u || set.mpe_lo > set.mpe_hi) { set.mpe_lo = 2; set.mpe_hi = 16; set.mpech_ok = MPECH_OK; }   /* (RAIN 53) */
     if (set.rown_ok != ROWN_OK || set.rec_own > 1u) { set.rec_own = 0; set.rown_ok = ROWN_OK; }   /* (RAIN 40) ALL CH */
     if (set.recm_ok != RECM_OK || set.rec_mode > 1u || set.mpe_rec > 1u) { set.rec_mode = set.mpe_rec = 0; set.recm_ok = RECM_OK; }   /* (RAIN 38) */
     if (set.ktune_ok != KTUNE_OK) { memset(set.kit_tune, 0, sizeof set.kit_tune); set.ktune_ok = KTUNE_OK; }   /* (RAIN 33) untuned */
@@ -2848,7 +2877,7 @@ static void app_main(void)
         if (b & ~(1u << BTN_SAVE)) mem_arm = 0;   /* (MEMORY's question: any other button says no) */
         if (b & (1u << BTN_SEL)) sel_used = sel_first = 0;  /* (RAIN 43) SELECT acts let go, unless a key set a length with it */
         sel_up = (rel >> BTN_SEL & 1u) && !sel_used;
-        if ((rel >> BTN_SEL & 1u) && sel_first) { bars_set(1, sel_first); sel_first = 0; }   /* (RAIN 45) one key: bars 1 to it */
+        if ((rel >> BTN_SEL & 1u) && sel_first) { if (page == PG_MPE || page == PG_MPE2) say("MPE: A 2ND KEY: THE LAST CHANNEL"); else bars_set(1, sel_first); sel_first = 0; }   /* (RAIN 45) one key: bars 1 to it */
         {
             uint32_t mh = is_seq_page(page) && seq_view == SV_STEPS && !layer && (fm1_in.buttons >> BTN_SEL & 1u);
             if (mh != more_held) { more_held = mh; dirty_page = dirty_steps = 1; }   /* (SELECT held in STEPS: STEP+) */
