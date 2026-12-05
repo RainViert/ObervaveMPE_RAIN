@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain60 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The SOUND KIT (program 76) has a new key layout, in every octave: C and C# kick, D and E snare, D# rim, F F# G toms
+  (rising with the key), G# and A closed hi-hat, A# open hi-hat, B cymbal. G# and A cut the open hat. Keys you set
+  yourself (key held + PRESETS) keep your choice.
+
 ## 3.5-rain59 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

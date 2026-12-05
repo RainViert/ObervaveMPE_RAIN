@@ -302,7 +302,8 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
         if (e <= NKP) { k = e - 1u; at = KIT_NOTE[k]; }
         else { k = NKP + pc; at = note; }
         at = (uint32_t)clampi((int32_t)at + ctl_ktune[part % NPART][pc], 0, 127);   /* (RAIN 33) the key's tuning */
-        if (pc == 6u || pc == 8u)               /* a closed hat (F#, G#) cuts the open one (A#) */
+        if (mode == M_SKIT ? pc == 8u || pc == 9u : pc == 6u || pc == 8u)   /* a closed hat (F#, G#; the SOUND KIT:
+                                                 * G#, A, RAIN 60) cuts the open one (A#) */
             for (v = 0; v < NV; v++)
                 if (vc[v].kp && vc[v].part == part && vc[v].note % 12u == 10u) vc[v].gate = 0;
         kpt[k].lfo_ph = 0;                      /* (the clap's flutter starts with the hit) */
