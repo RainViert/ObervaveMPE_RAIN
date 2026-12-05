@@ -1,0 +1,8 @@
+loader: image 10488 B at 0x1c0a800, bss end 0x1c0ff50
+loader: ota.bin 9081 B
+  ok    .ram_text: 925 insns, no calls
+  ok    image 200932 B of 581564; RAM .data+.bss 61316 B of 65536; pool 369236 B of 376832; low RAM to 27932 of 32512
+  ok    register access: hal/ only (src/, loader/ clean)
+app      /home/runner/work/ObervaveMPE_RAIN/ObervaveMPE_RAIN/build/obervave.bin  200932 B
+loader   /home/runner/work/ObervaveMPE_RAIN/ObervaveMPE_RAIN/build/loader/ota.bin  9081 B
+package  /home/runner/work/ObervaveMPE_RAIN/ObervaveMPE_RAIN/build/obervave-3.5-rain61.fwsc  612237 B, identity FM-1_9535
