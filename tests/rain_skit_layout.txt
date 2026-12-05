@@ -1,0 +1,33 @@
+# (RAIN 60) the SOUND KIT (76): C C# kick, D E snare, D# rim, F F# G toms, G# A closed hat, A# open hat, B cymbal; A cuts A#
+3000 midi 0xC0 75 0
+3200 shot
+3500 midi 0x90 36 110
+3580 midi 0x80 36 0
+3900 midi 0x90 37 110
+3980 midi 0x80 37 0
+4300 midi 0x90 38 110
+4380 midi 0x80 38 0
+4700 midi 0x90 39 110
+4780 midi 0x80 39 0
+5100 midi 0x90 40 110
+5180 midi 0x80 40 0
+5500 midi 0x90 41 110
+5580 midi 0x80 41 0
+5900 midi 0x90 42 110
+5980 midi 0x80 42 0
+6300 midi 0x90 43 110
+6380 midi 0x80 43 0
+6700 midi 0x90 44 110
+6780 midi 0x80 44 0
+7100 midi 0x90 45 110
+7180 midi 0x80 45 0
+7500 midi 0x90 46 110
+7580 midi 0x80 46 0
+7900 midi 0x90 47 110
+7980 midi 0x80 47 0
+8300 midi 0x90 58 110
+8380 midi 0x80 58 0
+8500 midi 0x90 57 110
+8580 midi 0x80 57 0
+8600 shot
+10800 end

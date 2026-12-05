@@ -197,7 +197,7 @@ static const uint8_t PF_WURLI[] = {P_O1_WAVE, W_PLS, P_O1_PW, 38, P_O2_WAVE, W_P
 /* (RAIN 28) the DRUM KIT: program 71, MODE KIT. Each key plays its own synthesized drum at its own fixed pitch, in
  * every octave (General MIDI's order where it fits): C kick, C# rim, D snare, D# clap, E snare, F low tom, F# closed
  * hat, G mid tom, G# closed hat, A high tom, A# open hat, B cymbal. The closed hats cut the open one. One-shots.
- * (RAIN 30/31) the SOUND KIT: program 76, MODE SNDKIT, its keys on programs (SKIT_DEF). In both kits every key can
+ * (RAIN 30/31) the SOUND KIT: program 76, MODE SNDKIT, its keys on programs (SKIT_DEF; RAIN 60: closed hats on G# and A). In both kits every key can
  * be set to another synthesized drum, any program 1-99 or OFF (a key held + PRESETS); the entries are the track's,
  * kept with MEMORY's slots (set.kit). A program plays at the key's note */
 static const uint8_t PF_KIT_RIM[] = {P_O1_WAVE, W_OFF, P_O2_WAVE, W_PLS, P_O2_PW, 50, P_O2_LVL, 127, P_NOISE, 70, P_FTYPE, F_BP12,
@@ -228,9 +228,10 @@ static const uint8_t KIT_NOTE[NKP] = {36, 72, 48, 60, 55, 72, 60, 65, 72, 72};  
 #define KE_OFF (KE_PROG + 99u)
 #define NKS 12u                                 /* a program per key */
 #define NKT (NKP + NKS)                         /* the engine's drum sounds: the synthesized ones, then one per key */
-static const uint8_t SKIT_DEF[12] = {KE_PROG + 64, KE_PROG + 67, KE_PROG + 65, KE_PROG + 67, KE_PROG + 65, KE_OFF,
-    KE_PROG + 66, KE_OFF, KE_PROG + 66, KE_OFF, KE_PROG + 71, KE_PROG + 64};   /* the SOUND KIT's: 65 KICK on C and B, 66
-    * SNARE on D and E, 68 CLAP on D# and C#, 67 HIHAT on F# and G#, 72 OPEN HAT on A#, the rest off */   /* 65 KICK, 66 SNARE, 68 CLAP, 67 HIHAT, 72 OPEN HAT */
+static const uint8_t SKIT_DEF[12] = {KE_PROG + 64, KE_PROG + 64, KE_PROG + 65, KE_PROG + 73, KE_PROG + 65, KE_PROG + 72,
+    KE_PROG + 72, KE_PROG + 72, KE_PROG + 66, KE_PROG + 66, KE_PROG + 71, KE_PROG + 74};   /* (RAIN 60, the user's layout)
+    * the SOUND KIT's, in every octave: C C# 65 KICK, D E 66 SNARE, D# 74 RIM, F F# G 73 TOM (rising with the key),
+    * G# A 67 HIHAT (closed: they cut the open one), A# 72 OPEN HAT, B 75 CYMBAL */
 static const factory_t FACT_DRUMS[4] = {{"OPEN HAT", PF_KIT_OHAT}, {"TOM", PF_KIT_TOM}, {"RIM", PF_KIT_RIM},
                                         {"CYMBAL", PF_KIT_CYM}};   /* 72-75 */
 #define NDRUMS 4u
