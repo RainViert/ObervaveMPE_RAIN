@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain57 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The reverb at the full rate when the second core runs (2C on GLOBAL): a brighter, cleaner tail, no more 22 kHz
+  half-rate images on bright pads (about +4 dB between 5 and 11 kHz, the decay as before). On one core it stays at the
+  half rate (rain7's saving), bit for bit as before; if the cores change, it switches by itself.
+- For its memory: DELAY 1 up to 1.05 s (rain56: 1.2; 1/2 .. 1/16: 2.1 .. 16.6 s, ping-pong 0.52 s a side), DELAY 2
+  back to 0.74 s. Room is left for the spring reverb and the second core's voices.
+
 ## 3.5-rain56 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

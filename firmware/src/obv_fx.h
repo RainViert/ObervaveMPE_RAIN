@@ -3,40 +3,28 @@
  * the tempo or in ms, and a
  * plate reverb (J. Dattorro's figure-of-eight tank, 1997). All lines are int16 in one .pool buffer; the
  * signals are Q15 as the output stage leaves them. Integers only.
- * REV_DIV 1: the reverb at the full rate (the sound comes first). 2: at half the rate, if the chip turns out
- * to need it: a dark hall loses little by it and it halves the reverb's time and memory. */
-#ifndef REV_DIV
-#define REV_DIV 2u                              /* (RAIN 7: half, for CPU time; was 1) */
-#endif
-#define RVL(x) ((uint32_t)((x) * 44100u / 29761u / REV_DIV))   /* the paper's 29761 Hz lengths at our rate */
+ * (RAIN 57) the reverb's rate: rv_div below (full with two cores, half with one). */
+/* (RAIN 57) the reverb at the full rate when the second core runs (its time is there), at half the rate on one core
+ * (RAIN 7's saving). Its lines are sized for the full rate and wrap by a test (not powers of two: 77 KB, was 54 at
+ * half rate in powers of two); the half rate uses half of each. rv_div follows the cores per block (a change clears) */
+#define RVR(x) ((uint32_t)((x) * 44100u / 29761u))   /* the paper's 29761 Hz lengths at our full rate */
 #define DLY_MAX 32768u                          /* (the ping-pong's old halves; RAIN 56: the lines are longer now) */
-/* (RAIN 56) the delays' lines are no longer powers of two: DELAY 1 1.2 s, DELAY 2 0.92 s at the full rate (was 743 ms
- * each), from the RAM rain54 freed. A read wraps by a test instead of a mask (two per sample: little, on core 1) */
-#define DL1_N 53000u
-#define DL2_N 40448u
+/* (RAIN 56) the delays' lines are no longer powers of two (a read wraps by a test), from the RAM rain54 freed.
+ * (RAIN 57) DELAY 1 1.05 s (rain56: 1.2), DELAY 2 743 ms again: room for the reverb's full rate, the spring and the
+ * second core's voices */
+#define DL1_N 46300u
+#define DL2_N 32768u
 #define CHO_N 1024u
-#define REV_PRE_N (8192u / REV_DIV)             /* up to 120 ms of pre-delay */
-#define RV_IN1 RVL(142)
-#define RV_IN2 RVL(107)
-#define RV_IN3 RVL(379)
-#define RV_IN4 RVL(277)
-#define RV_AP1 RVL(672)
-#define RV_D1 RVL(4453)
-#define RV_AP2 RVL(1800)
-#define RV_D2 RVL(3720)
-#define RV_AP3 RVL(908)
-#define RV_D3 RVL(4217)
-#define RV_AP4 RVL(2656)
-#define RV_D4 RVL(3163)
-#define REV_N (REV_PRE_N + RV_IN1 + RV_IN2 + RV_IN3 + RV_IN4 + RV_AP1 + 16u + RV_D1 + RV_AP2 + RV_D2 + RV_AP3 + 16u + RV_D3 + RV_AP4 + RV_D4)
-#define RV_BW (REV_DIV == 2u ? 24000 : 16700)   /* the input's one-pole: ~5 kHz either way */
-/* (RAIN 13) every line's buffer a power of two, so a read is a mask instead of a wrap test (the delays' and the
- * chorus' already were): ~13 KB more for the reverb's, from what its half rate freed */
+#define REV_PRE_N 5216u                         /* up to 118 ms of pre-delay at the full rate */
+enum { T_IN1, T_IN2, T_IN3, T_IN4, T_AP1, T_D1, T_AP2, T_D2, T_AP3, T_D3, T_AP4, T_D4,
+       T_L266, T_L2974, T_L1913, T_L1996, T_L1990, T_L187, T_L1066, T_L353, T_L3627, T_L1228, T_L2673, T_L2111, T_L335, T_L121, NRT };
+static const uint16_t RV_RAW[NRT] = {142, 107, 379, 277, 672, 4453, 1800, 3720, 908, 4217, 2656, 3163,
+                                     266, 2974, 1913, 1996, 1990, 187, 1066, 353, 3627, 1228, 2673, 2111, 335, 121};
+#define REV_N (REV_PRE_N + RVR(142) + RVR(107) + RVR(379) + RVR(277) + RVR(672) + 16u + RVR(4453) + RVR(1800) + RVR(3720) + \
+               RVR(908) + 16u + RVR(4217) + RVR(2656) + RVR(3163))
 #define P2(x) ((x) <= 64u ? 64u : (x) <= 128u ? 128u : (x) <= 256u ? 256u : (x) <= 512u ? 512u : (x) <= 1024u ? 1024u : \
                (x) <= 2048u ? 2048u : (x) <= 4096u ? 4096u : (x) <= 8192u ? 8192u : (x) <= 16384u ? 16384u : 32768u)
-#define REV_P2 (P2(REV_PRE_N) + P2(RV_IN1) + P2(RV_IN2) + P2(RV_IN3) + P2(RV_IN4) + P2(RV_AP1 + 16u) + P2(RV_D1) + P2(RV_AP2) + \
-                P2(RV_D2) + P2(RV_AP3 + 16u) + P2(RV_D3) + P2(RV_AP4) + P2(RV_D4))
-#define FX_MEM_N (P2(CHO_N) + DL1_N + DL2_N + REV_P2)
+#define FX_MEM_N (P2(CHO_N) + DL1_N + DL2_N + REV_N)
 
 typedef struct { int16_t *b; uint32_t len, w, n; } line_t;   /* w: where the next sample goes; len a power of two (the
                                                  * buffer), n the length asked for (an allpass's delay) */
@@ -78,17 +66,17 @@ static inline __attribute__((always_inline)) void line_write(line_t *l, int32_t 
 /* Dattorro's allpass: the line holds the inner node, the output is tapped from it. g Q15, signed */
 static inline __attribute__((always_inline)) int32_t ap_step(line_t *l, int32_t in, int32_t g)
 {
-    int32_t d = line_read(l, l->n), v = in - ((d * g) >> 15);
-    line_write(l, v);
+    int32_t d = dline_read(l, l->n), v = in - ((d * g) >> 15);
+    dline_write(l, v);
     return d + ((v * g) >> 15);
 }
 /* the same with the delay swaying by e (Q8 samples, |e| <= 8 << 8) around base; the line is base + 16 long */
 static inline __attribute__((always_inline)) int32_t ap_mod(line_t *l, int32_t in, int32_t g, uint32_t base, int32_t e)
 {
     uint32_t back = (uint32_t)((int32_t)base + (e >> 8));
-    int32_t f = e & 255, a = line_read(l, back), b = line_read(l, back + 1u), d = a + (((b - a) * f) >> 8), v;
+    int32_t f = e & 255, a = dline_read(l, back), b = dline_read(l, back + 1u), d = a + (((b - a) * f) >> 8), v;
     v = in - ((d * g) >> 15);
-    line_write(l, v);
+    dline_write(l, v);
     return d + ((v * g) >> 15);
 }
 static inline int32_t tri_q(uint32_t ph)        /* a triangle -2048..2047 (so Q8 = +-8 samples) */
@@ -102,10 +90,26 @@ static line_t cho, dl, dr, rv_pre, rv_in[4], rv_ap1, rv_d1, rv_ap2, rv_d2, rv_ap
 static uint32_t cho_ph, cho_inc, rv_ph1, rv_ph2;
 static int32_t cho_depth_k, cho_mix, rev_mix, rev_decay, rev_damp_k;
 static int32_t rv_lp_in, rv_lpl, rv_lpr, rv_yl, rv_yr;
-#if REV_DIV == 2u
 static int32_t rv_hold;
-#endif
 static uint32_t rev_pre_n = 1, rev_active;
+static uint32_t rv_div = 2, rvt[NRT];          /* (RAIN 57) the reverb's rate divider now, its lengths and taps at it */
+static int32_t rv_bw = 24000;
+static void rv_rate(uint32_t div)               /* (RAIN 57) the lengths for a rate; the lines from silence */
+{
+    uint32_t i;
+    line_t *ls[] = {&rv_pre, &rv_in[0], &rv_in[1], &rv_in[2], &rv_in[3], &rv_ap1, &rv_d1, &rv_ap2, &rv_d2, &rv_ap3, &rv_d3, &rv_ap4, &rv_d4};
+    rv_div = div;
+    for (i = 0; i < NRT; i++) rvt[i] = (uint32_t)RV_RAW[i] * 44100u / 29761u / div;
+    rv_in[0].n = rvt[T_IN1]; rv_in[1].n = rvt[T_IN2]; rv_in[2].n = rvt[T_IN3]; rv_in[3].n = rvt[T_IN4];
+    rv_ap2.n = rvt[T_AP2]; rv_ap4.n = rvt[T_AP4];
+    rv_bw = div == 2u ? 24000 : 16700;          /* the input's one-pole: ~5 kHz either way */
+    for (i = 0; i < sizeof ls / sizeof ls[0]; i++) {
+        uint32_t k;
+        for (k = 0; k < ls[i]->len; k++) ls[i]->b[k] = 0;
+        ls[i]->w = 0;
+    }
+    rv_lp_in = rv_lpl = rv_lpr = rv_yl = rv_yr = 0;
+}
 /* (RAIN) the delay's RATE: the lines run at the full rate (0: 743 ms a side) or at 1/2, 1/4, 1/8 of it (1.5, 3, 6 s a
  * side in the same memory, the repeats darker each step). 2^sh samples are averaged into an entry; the output glides
  * between two entries. Main loop writes ctl_dly_sh, the ISR takes it (the lines cleared: no old echoes at the new speed) */
@@ -133,21 +137,20 @@ static volatile uint32_t ctl_d2_rev;            /* (RAIN 13) DELAY 2 reverse */
 static volatile uint32_t ctl_d2_div = 3, ctl_d2_fb = 60, ctl_d2_tone = 90, ctl_d2_mix, ctl_d2_sh, ctl_d2_ms;   /* (mix 0 until the
                                                  * settings: the sound starts before fx_init, so must every delay) */
 static uint32_t fx_ready;                       /* (RAIN 5) fx_init done: the lines exist (rain4 crashed at boot without it) */
-#if REV_DIV == 2u
 static uint32_t fx_odd;
-#endif
 
 static void fx_init(void)
 {
     line_init(&cho, CHO_N);
     dline_init(&dl, DL1_N);
     dline_init(&dr, DL2_N);
-    line_init(&rv_pre, REV_PRE_N);
-    line_init(&rv_in[0], RV_IN1); line_init(&rv_in[1], RV_IN2); line_init(&rv_in[2], RV_IN3); line_init(&rv_in[3], RV_IN4);
-    line_init(&rv_ap1, RV_AP1 + 16u); line_init(&rv_d1, RV_D1); line_init(&rv_ap2, RV_AP2); line_init(&rv_d2, RV_D2);
-    line_init(&rv_ap3, RV_AP3 + 16u); line_init(&rv_d3, RV_D3); line_init(&rv_ap4, RV_AP4); line_init(&rv_d4, RV_D4);
+    dline_init(&rv_pre, REV_PRE_N);              /* (RAIN 57) sized for the full rate */
+    dline_init(&rv_in[0], RVR(142)); dline_init(&rv_in[1], RVR(107)); dline_init(&rv_in[2], RVR(379)); dline_init(&rv_in[3], RVR(277));
+    dline_init(&rv_ap1, RVR(672) + 16u); dline_init(&rv_d1, RVR(4453)); dline_init(&rv_ap2, RVR(1800)); dline_init(&rv_d2, RVR(3720));
+    dline_init(&rv_ap3, RVR(908) + 16u); dline_init(&rv_d3, RVR(4217)); dline_init(&rv_ap4, RVR(2656)); dline_init(&rv_d4, RVR(3163));
+    rv_rate(fx_lat ? 1u : 2u);
     dly1.cur = dly1.time = dly2.cur = dly2.time = 11025 << 16;
-    ppl.b = dl.b; ppl.len = ppl.n = DL1_N / 2u; ppl.w = 0;   /* (RAIN 56: 600 ms a side) */
+    ppl.b = dl.b; ppl.len = ppl.n = DL1_N / 2u; ppl.w = 0;   /* (RAIN 56/57: 525 ms a side) */
     ppr.b = dl.b + DL1_N / 2u; ppr.len = ppr.n = DL1_N / 2u; ppr.w = 0;
     fx_ready = 1;
 }
@@ -196,13 +199,14 @@ static void fx_block(const patch_t *p, uint32_t quarter)
     rev_mix = wet_q8(p->v[P_REV_MIX]);          /* (RAIN 11) up to 1.4 of the dry, was 0.7 */
     d = p->v[P_REV_SIZE]; rev_decay = 12000 + ((d * d * 19500) >> 14);   /* 0.37 .. 0.96: the top is a near-freeze */
     d = p->v[P_REV_DAMP]; rev_damp_k = 32768 - d * d * 2;   /* the one-pole's k at the half rate */
-    if (REV_DIV == 1u) {                        /* the same corner at the full rate: k' = 1 - sqrt(1 - k) */
+    if (fx_ready && (fx_lat ? 1u : 2u) != rv_div) rv_rate(fx_lat ? 1u : 2u);   /* (RAIN 57) the cores changed */
+    if (rv_div == 1u) {                        /* the same corner at the full rate: k' = 1 - sqrt(1 - k) */
         uint32_t x = (uint32_t)(32768 - rev_damp_k) << 15, r = 0, bit = 1u << 15;
         for (; bit; bit >>= 1)
             if ((r + bit) * (r + bit) <= x) r += bit;
         rev_damp_k = 32768 - (int32_t)r;
     }
-    rev_pre_n = 1u + (uint32_t)p->v[P_REV_PRE] * (41u / REV_DIV);
+    rev_pre_n = 1u + (uint32_t)p->v[P_REV_PRE] * (41u / rv_div);
     dly_setup(&dly1, div, p->v[P_DLY_FB], p->v[P_DLY_TONE], p->v[P_DLY_MIX], ctl_dly_sh, ctl_dly_ms, quarter, ctl_dly_pp ? 1u : 0u, fx_has_d1);
     dly_setup(&dly2, ctl_d2_div, (int32_t)ctl_d2_fb, (int32_t)ctl_d2_tone, (int32_t)ctl_d2_mix, ctl_d2_sh, ctl_d2_ms, quarter, ctl_d2_rev ? 1u : 0u, fx_has_d2);
     if (rev_mix) rev_active = 24u * FS; else if (rev_active > HALF_FRAMES) rev_active -= HALF_FRAMES; else rev_active = 0;
@@ -234,36 +238,36 @@ static inline __attribute__((always_inline)) int32_t line_read_q16_h(const line_
 static inline void rev_tick(int32_t in)
 {
     int32_t x, a, b, e1 = tri_q(rv_ph1), e2 = tri_q(rv_ph2), dec = rev_decay, dk = rev_damp_k;
-    rv_ph1 += 97391u * REV_DIV;                 /* ~1.0 Hz and ~0.7 Hz: the tank's sway against metallic rings */
-    rv_ph2 += 68174u * REV_DIV;
-    line_write(&rv_pre, in);
-    x = line_read(&rv_pre, rev_pre_n);
-    rv_lp_in += ((x - rv_lp_in) * RV_BW) >> 15;
+    rv_ph1 += 97391u * rv_div;                 /* ~1.0 Hz and ~0.7 Hz: the tank's sway against metallic rings */
+    rv_ph2 += 68174u * rv_div;
+    dline_write(&rv_pre, in);
+    x = dline_read(&rv_pre, rev_pre_n);
+    rv_lp_in += ((x - rv_lp_in) * rv_bw) >> 15;
     x = ap_step(&rv_in[0], rv_lp_in, 24576);
     x = ap_step(&rv_in[1], x, 24576);
     x = ap_step(&rv_in[2], x, 20480);
     x = ap_step(&rv_in[3], x, 20480);
     /* left half, fed by the right's end */
-    a = x + ((line_read(&rv_d4, RV_D4) * dec) >> 15);
-    a = ap_mod(&rv_ap1, a, -22938, RV_AP1, e1);
-    line_write(&rv_d1, a);
-    b = line_read(&rv_d1, RV_D1);
+    a = x + ((dline_read(&rv_d4, rvt[T_D4]) * dec) >> 15);
+    a = ap_mod(&rv_ap1, a, -22938, rvt[T_AP1], e1);
+    dline_write(&rv_d1, a);
+    b = dline_read(&rv_d1, rvt[T_D1]);
     rv_lpl += ((b - rv_lpl) * dk) >> 15;
     b = ap_step(&rv_ap2, (rv_lpl * dec) >> 15, 16384);
-    line_write(&rv_d2, b);
+    dline_write(&rv_d2, b);
     /* right half, fed by the left's end */
-    a = x + ((line_read(&rv_d2, RV_D2) * dec) >> 15);
-    a = ap_mod(&rv_ap3, a, -22938, RV_AP3, e2);
-    line_write(&rv_d3, a);
-    b = line_read(&rv_d3, RV_D3);
+    a = x + ((dline_read(&rv_d2, rvt[T_D2]) * dec) >> 15);
+    a = ap_mod(&rv_ap3, a, -22938, rvt[T_AP3], e2);
+    dline_write(&rv_d3, a);
+    b = dline_read(&rv_d3, rvt[T_D3]);
     rv_lpr += ((b - rv_lpr) * dk) >> 15;
     b = ap_step(&rv_ap4, (rv_lpr * dec) >> 15, 16384);
-    line_write(&rv_d4, b);
+    dline_write(&rv_d4, b);
     /* the output taps (the paper's), x 0.6 */
-    a = line_read(&rv_d3, RVL(266)) + line_read(&rv_d3, RVL(2974)) - line_read(&rv_ap4, RVL(1913)) + line_read(&rv_d4, RVL(1996))
-      - line_read(&rv_d1, RVL(1990)) - line_read(&rv_ap2, RVL(187)) - line_read(&rv_d2, RVL(1066));
-    b = line_read(&rv_d1, RVL(353)) + line_read(&rv_d1, RVL(3627)) - line_read(&rv_ap2, RVL(1228)) + line_read(&rv_d2, RVL(2673))
-      - line_read(&rv_d3, RVL(2111)) - line_read(&rv_ap4, RVL(335)) - line_read(&rv_d4, RVL(121));
+    a = dline_read(&rv_d3, rvt[T_L266]) + dline_read(&rv_d3, rvt[T_L2974]) - dline_read(&rv_ap4, rvt[T_L1913]) + dline_read(&rv_d4, rvt[T_L1996])
+      - dline_read(&rv_d1, rvt[T_L1990]) - dline_read(&rv_ap2, rvt[T_L187]) - dline_read(&rv_d2, rvt[T_L1066]);
+    b = dline_read(&rv_d1, rvt[T_L353]) + dline_read(&rv_d1, rvt[T_L3627]) - dline_read(&rv_ap2, rvt[T_L1228]) + dline_read(&rv_d2, rvt[T_L2673])
+      - dline_read(&rv_d3, rvt[T_L2111]) - dline_read(&rv_ap4, rvt[T_L335]) - dline_read(&rv_d4, rvt[T_L121]);
     rv_yl = (a * 19661) >> 15;
     rv_yr = (b * 19661) >> 15;
 }
@@ -507,7 +511,7 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
         else if (do_d1) { int32_t w = dly_run(&dly1, ds[i]); l += w; r += w; }
         if (do_d2) { int32_t w = dly_run(&dly2, ds2[i]); l += w; r += w; }
         if (do_rev) {
-#if REV_DIV == 2u                               /* half rate: a pair in, the output interpolated between ticks */
+            if (rv_div == 2u) {                 /* half rate: a pair in, the output interpolated between ticks */
             int32_t pl = rv_yl, pr = rv_yr, din = rs[i] * 2;
             if (!(fx_odd ^= 1u)) {
                 rev_tick((rv_hold + din) >> 2);
@@ -518,11 +522,11 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
                 r += (rv_yr * rm) >> 8;
             }
             rv_hold = din;
-#else
+            } else {
             rev_tick(rs[i]);
             l += (rv_yl * rm) >> 8;
             r += (rv_yr * rm) >> 8;
-#endif
+            }
         }
         if (knee) { out[2u * i] = sat16(soft16(l)); out[2u * i + 1u] = sat16(soft16(r)); }   /* (RAIN 6: soft, was the hard rail) */
         else { out[2u * i] = l; out[2u * i + 1u] = r; }

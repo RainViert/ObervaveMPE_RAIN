@@ -1,0 +1,10 @@
+# (RAIN 57) the plate: one core = half rate (as before), OBV_CORES=2 = the full rate (brighter tail)
+3000 midi 0xC0 12 0
+3100 midi 0xB0 81 110
+3110 midi 0xB0 78 100
+3120 midi 0xB0 79 10
+3500 midi 0x90 79 120
+3520 midi 0x90 86 120
+3600 midi 0x80 79 0
+3610 midi 0x80 86 0
+9000 end

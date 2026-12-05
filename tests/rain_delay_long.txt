@@ -1,4 +1,4 @@
-# (RAIN 56) the long delay: DELAY + MODE TIME, the time to its top (1200 ms): echoes 1.2 s apart
+# (RAIN 56/57) the long delay: DELAY + MODE TIME, the time to its top (1040 ms): echoes 1.04 s apart
 3000 midi 0xC0 65 0
 3100 btn 2
 3150 btn 2
