@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain55 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The second core, found at last: the build left the second core's code (.c1_text: its entry and its waiting loop,
+  224 bytes) out of the firmware image (tools/build.py copied .ram_text and .data, not .c1_text, as Clipper's does).
+  At boot 224 bytes of 0xFF were copied to RAM for core 1 to run: rain17 crashed in that loop, rain22-54 never reached
+  the entry (1C-2.0). The code and the start were right all along. 2 CORES is still switched on with SELECT on
+  MPE + CHANNELS, from the next power-on; the safeguards stay (a failed start: one core, OCT+ at power-on: one core).
+
 ## 3.5-rain54 – 2026-11-30
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
