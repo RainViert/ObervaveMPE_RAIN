@@ -1,0 +1,15 @@
+# (RAIN 59) 12 voices with two cores (OBV_CORES=2): twelve keys held, the first (C2) still sounds; one core: 8, it is gone
+3000 midi 0xC0 28 0
+3500 midi 0x90 36 100
+3560 midi 0x90 48 100
+3620 midi 0x90 52 100
+3680 midi 0x90 55 100
+3740 midi 0x90 59 100
+3800 midi 0x90 60 100
+3860 midi 0x90 62 100
+3920 midi 0x90 64 100
+3980 midi 0x90 65 100
+4040 midi 0x90 67 100
+4100 midi 0x90 69 100
+4160 midi 0x90 71 100
+6720 end
