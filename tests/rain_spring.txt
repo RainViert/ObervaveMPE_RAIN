@@ -1,0 +1,17 @@
+# (RAIN 58) REVERB + TYPE SPRING: a short pluck into the spring (the chirp, the "boing"), then the plate again
+3000 midi 0xC0 12 0
+3100 midi 0xB0 81 110
+3110 midi 0xB0 78 90
+3120 midi 0xB0 79 30
+3200 btn 2
+3250 btn 2
+3300 btn 2
+3350 btn 2
+3400 btn 2
+3450 btn 2
+3500 btn 2
+3600 enc 2 1
+3700 shot
+4000 midi 0x90 60 120
+4060 midi 0x80 60 0
+9000 end

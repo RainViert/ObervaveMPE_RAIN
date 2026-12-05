@@ -3,6 +3,18 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain58 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- A spring reverb, the second reverb type: FX, the new page REVERB + after REVERB, knob 1 TYPE PLATE / SPRING (a
+  setting, kept with each MEMORY slot like the delays' modes). Two springs (left, right) with the chirp of a real
+  tank: each round trip through a cascade of 24 stretched allpasses, so the highs below 4.4 kHz come back later each
+  time ("boing" on snares and plucks); a spring passes no bass and nothing above ~4.4 kHz. On the REVERB page SIZE is
+  the decay (about 0.3 .. 3 s), DAMP the tone, PRE-DLY and MIX as for the plate. It runs at the full rate always, in
+  the plate's memory (none extra), and costs less time than the plate. Knob 2 RATE shows the plate's rate (FULL with
+  two cores, HALF with one).
+
 ## 3.5-rain57 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

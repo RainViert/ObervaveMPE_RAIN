@@ -93,6 +93,18 @@ static int32_t rv_lp_in, rv_lpl, rv_lpr, rv_yl, rv_yr;
 static int32_t rv_hold;
 static uint32_t rev_pre_n = 1, rev_active;
 static uint32_t rv_div = 2, rvt[NRT];          /* (RAIN 57) the reverb's rate divider now, its lengths and taps at it */
+/* (RAIN 58) the SPRING type, instead of the plate (in the plate's lines: no memory of its own but the allpasses'):
+ * two springs (L, R, 34 / 39 ms a round trip), each a loop of a delay, a cascade of SP_M stretched first-order
+ * allpasses (z^-1 -> z^-SP_K: the chirp, the "boing", more with every round trip; Valimaki, Parker, Abel 2010) and a
+ * low-pass at fs / 2K above which a spring passes nothing. SIZE = the decay, DAMP = the tone, PRE-DLY, MIX as the plate's */
+#define SP_M 24u
+#define SP_K 5u
+#define SP_NL 1490u
+#define SP_NR 1709u
+static volatile uint32_t ctl_rv_spring;         /* (main loop writes) 1: SPRING */
+static uint32_t rv_spring, sp_j;
+static int32_t sp_st[2][SP_M * SP_K];
+static int32_t sp_hp, sp_l1[2], sp_l2[2], sp_h[2], sp_g = 20000, sp_k = 12000;
 static int32_t rv_bw = 24000;
 static void rv_rate(uint32_t div)               /* (RAIN 57) the lengths for a rate; the lines from silence */
 {
@@ -109,6 +121,8 @@ static void rv_rate(uint32_t div)               /* (RAIN 57) the lengths for a r
         ls[i]->w = 0;
     }
     rv_lp_in = rv_lpl = rv_lpr = rv_yl = rv_yr = 0;
+    for (i = 0; i < SP_M * SP_K; i++) sp_st[0][i] = sp_st[1][i] = 0;   /* (RAIN 58) */
+    sp_j = 0; sp_hp = sp_l1[0] = sp_l1[1] = sp_l2[0] = sp_l2[1] = sp_h[0] = sp_h[1] = 0;
 }
 /* (RAIN) the delay's RATE: the lines run at the full rate (0: 743 ms a side) or at 1/2, 1/4, 1/8 of it (1.5, 3, 6 s a
  * side in the same memory, the repeats darker each step). 2^sh samples are averaged into an entry; the output glides
@@ -199,14 +213,20 @@ static void fx_block(const patch_t *p, uint32_t quarter)
     rev_mix = wet_q8(p->v[P_REV_MIX]);          /* (RAIN 11) up to 1.4 of the dry, was 0.7 */
     d = p->v[P_REV_SIZE]; rev_decay = 12000 + ((d * d * 19500) >> 14);   /* 0.37 .. 0.96: the top is a near-freeze */
     d = p->v[P_REV_DAMP]; rev_damp_k = 32768 - d * d * 2;   /* the one-pole's k at the half rate */
-    if (fx_ready && (fx_lat ? 1u : 2u) != rv_div) rv_rate(fx_lat ? 1u : 2u);   /* (RAIN 57) the cores changed */
+    if (fx_ready && ((fx_lat ? 1u : 2u) != rv_div || ctl_rv_spring != rv_spring)) {   /* (RAIN 57) the cores changed;
+                                                 * (RAIN 58) or the type: from silence */
+        rv_spring = ctl_rv_spring;
+        rv_rate(fx_lat ? 1u : 2u);
+    }
+    d = p->v[P_REV_SIZE]; sp_g = 22938 + ((d * 9339) >> 7);   /* (RAIN 58) the spring: 0.70 .. 0.985 a round trip */
+    d = p->v[P_REV_DAMP]; sp_k = 15270 - d * 60;               /* ~4.4 .. 1.4 kHz, twice */
     if (rv_div == 1u) {                        /* the same corner at the full rate: k' = 1 - sqrt(1 - k) */
         uint32_t x = (uint32_t)(32768 - rev_damp_k) << 15, r = 0, bit = 1u << 15;
         for (; bit; bit >>= 1)
             if ((r + bit) * (r + bit) <= x) r += bit;
         rev_damp_k = 32768 - (int32_t)r;
     }
-    rev_pre_n = 1u + (uint32_t)p->v[P_REV_PRE] * (41u / rv_div);
+    rev_pre_n = 1u + (uint32_t)p->v[P_REV_PRE] * (rv_spring ? 41u : 41u / rv_div);   /* (RAIN 58: the spring at the full rate) */
     dly_setup(&dly1, div, p->v[P_DLY_FB], p->v[P_DLY_TONE], p->v[P_DLY_MIX], ctl_dly_sh, ctl_dly_ms, quarter, ctl_dly_pp ? 1u : 0u, fx_has_d1);
     dly_setup(&dly2, ctl_d2_div, (int32_t)ctl_d2_fb, (int32_t)ctl_d2_tone, (int32_t)ctl_d2_mix, ctl_d2_sh, ctl_d2_ms, quarter, ctl_d2_rev ? 1u : 0u, fx_has_d2);
     if (rev_mix) rev_active = 24u * FS; else if (rev_active > HALF_FRAMES) rev_active -= HALF_FRAMES; else rev_active = 0;
@@ -232,6 +252,37 @@ static inline __attribute__((always_inline)) int32_t line_read_q16_h(const line_
     int32_t f = (back_q16 >> 8) & 255, p0 = line_read(l, b - 1u), p1 = line_read(l, b), p2 = line_read(l, b + 1u), p3 = line_read(l, b + 2u);
     int32_t c1 = (p2 - p0) >> 1, c2 = p0 - ((5 * p1) >> 1) + 2 * p2 - (p3 >> 1), c3 = ((p3 - p0) >> 1) + ((3 * (p1 - p2)) >> 1);
     return p1 + ((f * (c1 + ((f * (c2 + ((f * c3) >> 8))) >> 8))) >> 8);
+}
+
+/* (RAIN 58) one spring sample: in the send (pre-delayed, high-passed), out L and R */
+static inline void spring_tick(int32_t in, int32_t *ol, int32_t *or_)
+{
+    uint32_t s, m, j = sp_j;
+    int32_t x, y[2];
+    dline_write(&rv_pre, in);
+    x = dline_read(&rv_pre, rev_pre_n);
+    sp_hp += ((x << 8) - sp_hp) >> 6;           /* ~110 Hz: a spring has no bass (Q8 state: no DC left behind) */
+    x -= sp_hp >> 8;
+    for (s = 0; s < 2u; s++) {
+        line_t *dl_ = s ? &rv_d3 : &rv_d1;
+        int32_t *st = sp_st[s] + j, a = s ? 23593 : 22938, v;   /* (0.72, 0.70: the two springs a little apart; the
+                                                 * highs near 4.4 kHz ~12 ms behind the mids each trip) */
+        y[s] = dline_read(dl_, s ? SP_NR : SP_NL);
+        v = x + ((y[s] * sp_g + 16384) >> 15);
+        for (m = 0; m < SP_M; m++, st += SP_K) {   /* the stretched allpasses: w = v - a w[n-K], out a w + w[n-K] */
+            int32_t wk = *st, wn = v - ((a * wk + 16384) >> 15);   /* (rounded: no DC creeps round the loop) */
+            v = ((a * wn + 16384) >> 15) + wk;
+            *st = wn;
+        }
+        sp_l1[s] += ((v - sp_l1[s]) * sp_k + 16384) >> 15;   /* the tone in the loop: one pole (each trip darker) */
+        sp_h[s] += ((sp_l1[s] << 8) - sp_h[s]) >> 6;   /* ~110 Hz high-pass in the loop, Q8: a spring keeps no bass, no DC */
+        dline_write(dl_, soft16(sp_l1[s] - (sp_h[s] >> 8)));
+        sp_l2[s] += ((y[s] - sp_l2[s]) * sp_k + 16384) >> 15;   /* and one at the pickup */
+        y[s] = sp_l2[s];
+    }
+    sp_j = j + 1u >= SP_K ? 0u : j + 1u;
+    *ol = (y[0] * 3 + (y[1] >> 1)) >> 1;        /* (a little of the other: one tank, two pickups; x1.5: as loud as the plate) */
+    *or_ = (y[1] * 3 + (y[0] >> 1)) >> 1;
 }
 
 /* one reverb sample at the half rate: in -> pre-delay -> bandwidth -> 4 diffusers -> the two tank halves */
@@ -511,7 +562,12 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
         else if (do_d1) { int32_t w = dly_run(&dly1, ds[i]); l += w; r += w; }
         if (do_d2) { int32_t w = dly_run(&dly2, ds2[i]); l += w; r += w; }
         if (do_rev) {
-            if (rv_div == 2u) {                 /* half rate: a pair in, the output interpolated between ticks */
+            if (rv_spring) {                    /* (RAIN 58) */
+                int32_t yl, yr;
+                spring_tick(rs[i], &yl, &yr);
+                l += (yl * rm) >> 8;
+                r += (yr * rm) >> 8;
+            } else if (rv_div == 2u) {          /* half rate: a pair in, the output interpolated between ticks */
             int32_t pl = rv_yl, pr = rv_yr, din = rs[i] * 2;
             if (!(fx_odd ^= 1u)) {
                 rev_tick((rv_hold + din) >> 2);
