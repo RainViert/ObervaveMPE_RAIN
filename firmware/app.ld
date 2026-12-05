@@ -6,7 +6,7 @@
  * is busy: the flash driver), .c1_text (the second core's waiting loop, hal/fm1_cpu1.h) and, after them,
  * .lowram (the second core's stacks). (RAIN 17, as Clipper / SLOOP: crt0.S writes the SPL's state at
  * 0x01C07F20, the region stops at 0x01C07F00; Felucca kept 0x6000..0x8000 for RAM-run debug.)
- * RAM  : .data/.bss (96 KiB)
+ * RAM  : .data/.bss (64 KiB; RAIN 56: was 96, the pool took 32 KiB for the delays)
  * POOL : big zero-initialised buffers (FX lines, canvases), section .pool
  * STACKS with 256-byte guard bands; NOINIT survives resets and UBOOT entry.
  * 0x01C7FD50.. is reserved: boot_info, boot-state mailbox, vector table. */
@@ -14,8 +14,8 @@ MEMORY
 {
     XIP    (rx)  : ORIGIN = 0x02000120, LENGTH = 0x8DFBC
     RAMTEXT (rwx): ORIGIN = 0x01C00000, LENGTH = 0x7F00
-    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 96K
-    POOL   (rw)  : ORIGIN = 0x01C20000, LENGTH = 0x54000
+    RAM    (rwx) : ORIGIN = 0x01C08000, LENGTH = 64K       /* (RAIN 56: was 96K; the rest to the pool, for the delays) */
+    POOL   (rw)  : ORIGIN = 0x01C18000, LENGTH = 0x5C000
     NOINIT (rw)  : ORIGIN = 0x01C7C000, LENGTH = 0x3D50
 }
 SECTIONS

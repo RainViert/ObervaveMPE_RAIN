@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain56 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Longer delays, from the memory rain54 freed: DELAY 1 up to 1.2 s at RATE FULL (was 0.74 s; 1/2 .. 1/16: 2.4 .. 19.2 s),
+  its ping-pong 0.6 s a side (was 0.37), DELAY 2 up to 0.91 s (reverse 0.45 s). A time set shorter sounds as before.
+  The RAM is 64 KB now (58 KB used), 32 KB went to the pool; the mirror's queue, the flash sector buffer and the
+  programs moved into the unused low RAM (zeroed at boot like the pool).
+
 ## 3.5-rain55 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

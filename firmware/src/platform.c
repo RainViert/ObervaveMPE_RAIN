@@ -233,7 +233,7 @@ static uint32_t crc32(const uint8_t *p, uint32_t n)
 }
 static int sector_load(uint32_t at, void *p, uint32_t n)   /* 0: loaded; else p is untouched */
 {
-    static uint8_t buf[SETTINGS_MAX] __attribute__((section(".pool")));   /* (RAIN 54) */
+    static uint8_t buf[SETTINGS_MAX] __attribute__((section(".lowram")));   /* (RAIN 54; RAIN 56: the low RAM) */
     uint32_t h[3];
     if (!flash_ok || n > sizeof buf || st_read(at, h, sizeof h) || h[0] != SETTINGS_MAGIC || h[1] != n)
         return -1;
@@ -608,7 +608,7 @@ static int cpu1_wait(void) { if (fm1_cpu1_wait() == 0) return 0; c1_state = C1_F
 void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
-    extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
+    extern uint32_t _pool_start[], _pool_end[], _lr_start[], _lr_end[], _rt_start[], _rt_end[], _rt_load[], _c1_start[], _c1_end[], _c1_load[];
     uint32_t *s, *d, p3, boot_mode, boot_keys;
     fm1_cpu1_halt();                            /* (RAIN 17) a second core left running by a reset must not read the RAM
                                                  * cleared below */
@@ -626,6 +626,7 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++) *d = 0;
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
+    for (d = _lr_start; d < _lr_end; d++) *d = 0;   /* (RAIN 56) the low RAM's buffers too (core 1 is halted: its stack) */
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
     for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++) *d = *s;   /* (RAIN 17) core 1's waiting loop */
