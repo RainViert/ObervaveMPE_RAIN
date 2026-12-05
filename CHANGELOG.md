@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain59 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- 12 voices with two cores (2C on GLOBAL; 8 with one, as before). The second core now works every 16-sample step
+  beside the first: its share of the effects and a third of the sounding voices; the first core prepares every voice
+  first, renders the rest and adds the second's. With up to 8 voices the sound is bit for bit as with rain58 (the
+  same sums, only shared out); the voice LEDs show the 12 on their 8. If the second core fails, the first takes its
+  work over (and hands out 8 voices again).
+
 ## 3.5-rain58 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

@@ -8,7 +8,7 @@
 #ifndef RING_TAKE
 #define RING_TAKE() __asm__ volatile("" ::: "memory")
 #endif
-#define NV 8u
+#define NV 12u                                  /* (RAIN 59) 12 voices with two cores (the allocator's nv_n), 8 with one */
 #define NPART 4u                               /* the four tracks' sounds */
 #define NCARD 8u                                /* the originals' voice cards: the tables below, the LEDs */
 #define NHELD 16u
@@ -239,21 +239,22 @@ static int part_grouped(uint32_t part)
 /* the eight cards are shared by the four sounds. POLY / DUAL: round robin over the cards; steal the oldest released,
  * then the oldest. A card that sounds in another sound's MONO / UNISON group is kept (a held bass or lead is never
  * cut by a chord); only if nothing else is left */
+static uint32_t nv_n = 8;                       /* (RAIN 59) the voices the allocator hands out: 12 with two cores, else 8 */
 static uint32_t voice_alloc(uint32_t part)
 {
     uint32_t i, v, pick = 0xFFFFFFFFu, best = 0xFFFFFFFFu;
 #define KEPT(v) (vc[v].grp && vc[v].gate && vc[v].part != part)
-    for (i = 0; i < NV; i++) {
-        v = (rr + i) % NV;
+    for (i = 0; i < nv_n; i++) {
+        v = (rr + i) % nv_n;
         if (vc[v].ae.stage == E_IDLE && !KEPT(v)) { rr = v + 1u; return v; }
     }
-    for (v = 0; v < NV; v++)
+    for (v = 0; v < nv_n; v++)
         if (!KEPT(v) && !vc[v].gate && vc[v].seq < best) { best = vc[v].seq; pick = v; }
     if (best == 0xFFFFFFFFu)
-        for (v = 0; v < NV; v++)
+        for (v = 0; v < nv_n; v++)
             if (!KEPT(v) && vc[v].seq < best) { best = vc[v].seq; pick = v; }
     if (pick == 0xFFFFFFFFu)                    /* (every card held by another group: the oldest anyway) */
-        for (v = 0; v < NV; v++)
+        for (v = 0; v < nv_n; v++)
             if (vc[v].seq < best) { best = vc[v].seq; pick = v; }
 #undef KEPT
     rr = pick + 1u;
@@ -267,7 +268,7 @@ static void group_pick(uint32_t part, uint32_t n, uint8_t *g)
     uint32_t i, v, taken = 0;
     for (i = 0; i < n; i++) {
         uint32_t best = 0xFFFFFFFFu, pick = 0, score, bs = 0xFFFFFFFFu;
-        for (v = 0; v < NV; v++) {
+        for (v = 0; v < nv_n; v++) {
             if (taken >> v & 1u) continue;
             if (vc[v].part == part && vc[v].grp) score = 0;
             else if (vc[v].ae.stage == E_IDLE && !vc[v].gate) score = 1;
@@ -969,13 +970,26 @@ static int32_t snd_buf[2][4][HALF_FRAMES] __attribute__((section(".pool")));
 static int32_t fx_wet[2u * HALF_FRAMES] __attribute__((section(".pool")));
 static int32_t *snd_c = snd_buf[0][0], *snd_d = snd_buf[0][1], *snd_d2 = snd_buf[0][2], *snd_r = snd_buf[0][3];
 static uint32_t snd_cur, fxq_ready, fxq_n, fxq_quarter;
-static void fx_job(uint32_t set)                /* (core 1, or core 0 when core 1 gave up) the effects of a set of sends */
+/* (RAIN 59) two cores: core 1 works each 16-frame step beside core 0: that step's share of the effects of the block
+ * before (the sends' other set, into fx_wet) and some of the voices, into a bus and sends of its own that core 0 adds
+ * after waiting. Core 0 has done every voice's control first (voice_block): core 1 only renders */
+static uint8_t c1_vs[NV], c1_nv;
+static uint32_t c1_fx, c1_set;
+static int32_t c1_bus[NPART][2u * CTL], c1_d[CTL], c1_d2[CTL], c1_r[CTL];
+static void c1_step(uint32_t b)
 {
-    uint32_t i;
-    int32_t (*q)[HALF_FRAMES] = snd_buf[set & 1u];
-    fx_block(&live, fxq_quarter);
-    for (i = 0; i < 2u * fxq_n; i++) fx_wet[i] = 0;
-    fx_process(fx_wet, q[0], q[1], q[2], q[3], fxq_n, 0);
+    uint32_t i, k;
+    if (c1_fx && b < fxq_n) {
+        int32_t (*q)[HALF_FRAMES] = snd_buf[c1_set & 1u];
+        uint32_t e = b + CTL > fxq_n ? fxq_n : b + CTL;
+        if (!b) fx_block(&live, fxq_quarter);
+        for (i = 2u * b; i < 2u * e; i++) fx_wet[i] = 0;
+        fx_process(fx_wet + 2u * b, q[0] + b, q[1] + b, q[2] + b, q[3] + b, e - b, 0);
+    }
+    for (k = 0; k < c1_nv; k++) {
+        voice_t *v = &vc[c1_vs[k]];
+        voice_render(v, c1_bus[v->part % NPART], c1_d, c1_d2, c1_r);
+    }
 }
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
@@ -992,10 +1006,8 @@ static void engine_audio(int32_t *out, uint32_t n)
     }
     pipe = (uint32_t)cpu1_on();                 /* (RAIN 17) two cores: the effects of the block before, beside this one */
     fx_lat = pipe ? HALF_FRAMES : 0u;
-    if (pipe && fxq_ready) {
-        fxq_quarter = tempo_quarter();
-        kicked = (uint32_t)cpu1_run(fx_job, snd_cur ^ 1u);
-    }
+    nv_n = pipe ? NV : 8u;                      /* (RAIN 59) */
+    if (pipe) { fxq_quarter = tempo_quarter(); c1_fx = fxq_ready; c1_set = snd_cur ^ 1u; }   /* (RAIN 59: step by step, below) */
     if (!pipe) fx_block(&live, tempo_quarter());   /* (the delay: not each beat's phase correction, its tape slew would wobble) */
     vol_q12 = (int32_t)((ctl_cc7 * ctl_cc7) >> 2);
     for (p = 0; p < NPART; p++)
@@ -1037,6 +1049,9 @@ static void engine_audio(int32_t *out, uint32_t n)
                 }
             }
         }
+        {
+        uint8_t act[NV];
+        uint32_t na = 0, k1 = 0, k;
         for (v = 0; v < NV; v++) {
             if (vc[v].ae.stage == E_IDLE && !vc[v].gate) {
                 if (ui_vlevel[v]) { ui_vlevel[v] = 0; vc[v].amp0 = vc[v].amp1 = 0; }
@@ -1058,7 +1073,31 @@ static void engine_audio(int32_t *out, uint32_t n)
                     vv->ksd[j] = (int32_t)((((int64_t)dd * 23170 >> 7) * mix_g[p]) >> 12);
                 }
             }
-            voice_render(&vc[v], bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+            if (pipe) act[na++] = (uint8_t)v;   /* (RAIN 59) rendered below, by both cores */
+            else voice_render(&vc[v], bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+        }
+        if (pipe) {                             /* (RAIN 59) core 1: a third of the voices (the last ones) and the effects */
+            uint32_t ran;
+            k1 = (na + 1u) / 3u;
+            c1_nv = (uint8_t)k1;
+            for (k = 0; k < k1; k++) c1_vs[k] = act[na - k1 + k];
+            for (p = 0; p < NPART; p++) for (i = 0; i < 2u * CTL; i++) c1_bus[p][i] = 0;
+            for (i = 0; i < CTL; i++) c1_d[i] = c1_d2[i] = c1_r[i] = 0;
+            ran = (uint32_t)cpu1_run(c1_step, b);
+            for (k = 0; k + k1 < na; k++) {
+                voice_t *vv = &vc[act[k]];
+                p = vv->part % NPART;
+                voice_render(vv, bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+            }
+            if (!ran || cpu1_wait() != 0) c1_step(b);   /* (core 1 refused or gave up: here) */
+            else kicked++;
+            if (k1)
+                for (p = 0; p < NPART; p++) {
+                    if (!(used >> p & 1u)) continue;
+                    for (i = 0; i < 2u * CTL; i++) bus[p][2u * b + i] += c1_bus[p][i];
+                }
+            for (i = 0; i < CTL; i++) { snd_d[b + i] += c1_d[i]; snd_d2[b + i] += c1_d2[i]; snd_r[b + i] += c1_r[i]; }
+        }
         }
     }
     for (p = 0; p < NPART; p++) {               /* the mixer */
@@ -1127,10 +1166,14 @@ static void engine_audio(int32_t *out, uint32_t n)
         snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
     }
     if (pipe) {                                 /* (RAIN 17) the effects' returns of the block before */
-        if (fxq_ready) {
-            if (!kicked || cpu1_wait() != 0) fx_job(snd_cur ^ 1u);   /* (core 1 refused or gave up: here, this once) */
+        if (fxq_ready) {                        /* (RAIN 59) core 1 did them step by step; a longer block before: the rest */
+            if (fxq_n > n && fxq_n <= HALF_FRAMES) {
+                int32_t (*q)[HALF_FRAMES] = snd_buf[(snd_cur ^ 1u) & 1u];
+                for (i = 2u * n; i < 2u * fxq_n; i++) fx_wet[i] = 0;
+                fx_process(fx_wet + 2u * n, q[0] + n, q[1] + n, q[2] + n, q[3] + n, fxq_n - n, 0);
+            }
 #ifndef OBV_HOST
-            else { c1_diag.stage = 5; c1_diag.jobs++; }   /* (RAIN 25) the diagnosis: one more block from core 1 */
+            if (kicked) { c1_diag.stage = 5; c1_diag.jobs++; }   /* (RAIN 25) the diagnosis: one more block from core 1 */
 #endif
             for (i = 0; i < 2u * n && i < 2u * fxq_n; i++) out[i] = sat16(soft16(out[i] + fx_wet[i]));
         }
