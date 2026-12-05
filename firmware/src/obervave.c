@@ -133,6 +133,7 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
     ctl_dly_sh = DRATE(set.dly_rate);
     ctl_dly_pp = set.d1_pp & 1u;
     ctl_d2_rev = set.d1_pp >> 1 & 1u;           /* (RAIN 13) */
+    ctl_rv_spring = set.d1_pp >> 2 & 1u;        /* (RAIN 58) */
     ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, ctl_dly_pp, 0);
     ctl_d2_div = set.d2_div % NDDIV; ctl_d2_fb = set.d2_fb & 127u; ctl_d2_tone = set.d2_tone & 127u; ctl_d2_mix = set.d2_mix & 127u;
     ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, set.d1_pp >> 1 & 1u, 1);
@@ -1276,6 +1277,12 @@ static void draw_page(void)
             if (!i) { uint32_t w = px_l2_shape(sp); param_value(k[i].value, P_LFO_SHAPE, w); k[i].v = w; k[i].max = 5; }
             else if (i == 1u) { uint32_t r = px_l2_rate(sp); param_value(k[i].value, P_LFO_RATE, r); k[i].v = r; k[i].max = 127; }
             else if (i == 2u) { uint32_t y = px_l2_sync(sp); scat(k[i].value, y ? "KEY" : "FREE"); k[i].v = y; k[i].max = 1; }
+        } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) the reverb's type */
+            static const char *const RBL[4] = {"TYPE", "RATE", "", ""};
+            k[i].label = RBL[i];
+            k[i].present = i < 2u;
+            if (!i) { uint32_t t = set.d1_pp >> 2 & 1u; scat(k[i].value, t ? "SPRING" : "PLATE"); k[i].v = t; k[i].max = 1; }
+            else if (i == 1u) { uint32_t f = (set.d1_pp >> 2 & 1u) || cpu1_on(); scat(k[i].value, f ? "FULL" : "HALF"); k[i].v = f; k[i].max = 1; }
         } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) how REC records */
             static const char *const RCL[4] = {"REC", "MPE", "MIDI IN", ""};
             k[i].label = RCL[i];
@@ -2919,7 +2926,7 @@ static void app_main(void)
                             entry_reset();
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 7);   /* (RAIN 51: + SUB OSC) */
-                        else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 7);   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
+                        else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 8);   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
                         else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_MPE2 ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
@@ -3187,6 +3194,8 @@ static void app_main(void)
                     else if (k == 2) sy = e > 0 ? 1u : 0u;
                     px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), ra, sh, sy); }
                 trk_edited[seq_trk % NTRK] = 1;
+            } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) */
+                if (k == 0) { set.d1_pp = (uint8_t)(e > 0 ? set.d1_pp | 4u : set.d1_pp & ~4u); rain_apply(); set_dirty = 1; set_t = fm1_ms; }
             } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) */
                 if (k == 0) set.rec_mode = e > 0 ? 1u : 0u;
                 else if (k == 1) set.mpe_rec = e > 0 ? 1u : 0u;
