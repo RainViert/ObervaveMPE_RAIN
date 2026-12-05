@@ -2882,9 +2882,11 @@ static void app_main(void)
             if (mh != more_held) { more_held = mh; dirty_page = dirty_steps = 1; }   /* (SELECT held in STEPS: STEP+) */
         }
         if (sel_up && page == PG_OUTPUT && !layer) { link_set(set.link + 1u); dirty_page = 1; }   /* (3.4) OUTPUT: SELECT pressed = VIBE LINK off > on > control */
-        if (sel_up && page == PG_MPE2 && !layer) {   /* (RAIN 18) CHANNELS: SELECT pressed = 1 / 2 CORES */
-            set.cores2 = !set.cores2; set_dirty = 1; set_t = fm1_ms;
-            say(c1_why && !set.cores2 ? c1_text : set.cores2 ? "2 CORES FROM THE NEXT POWER-ON" : "1 CORE FROM THE NEXT POWER-ON");
+        if (sel_up && page == PG_MPE2 && !layer) {   /* (C1 TEST B) SELECT: core 1 tried again at the next power-on */
+#ifndef OBV_HOST
+            fm1_c1_bar.barred = 0;
+#endif
+            say("CORE 1: TRIED AGAIN AT THE NEXT POWER-ON");
             dirty_page = 1;
         }
         if (sel_up && page == PG_GLOBAL && !layer) {   /* GLOBAL: SELECT pressed = SYNC AUTO / INTERNAL */

@@ -536,9 +536,8 @@ static void cpu1_boot(void)
     c1_last_jobs = c1_diag.magic == C1D_MAGIC ? c1_diag.jobs : 0u;
     c1_diag.magic = C1D_MAGIC; c1_diag.stage = 0; c1_diag.jobs = 0;
     c1_supplies = fm1_vdc14() << 8 | fm1_sysvdd();   /* (RAIN 27) VDC14 7 = 1.60 V, SYSVDD 15 = 1.38 V (Clipper's ABOUT) */
-    if ((p3 & 1u) && !(p3 & (4u | 0x40u)))     /* (RAIN 25) a real power-on: no mark from before counts (the RAM keeps
-                                                 * them through a short one) */
-        fm1_c1_bar.barred = 0;
+    (void)p3;                                   /* (C1 TEST B) a mark stays through a power-on (no loop of crashes): SELECT on
+                                                 * MPE + CHANNELS clears it for the next power-on */
     if (fm1_c1_bar.magic == FM1_C1_BAR_MAGIC && fm1_c1_bar.barred == 3u) {   /* (RAIN 25) 5: it ran, then a reset */
         fm1_c1_bar.barred = 0;
         c1_state = C1_NOSTART; cpu1_bad = 5; return;
@@ -630,6 +629,7 @@ void fm1_cstart(void)
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
     for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++) *d = *s;   /* (RAIN 17) core 1's waiting loop */
     fm1_mailbox_clear();
+    fm1_boot.p3_rst = (uint8_t)p3;              /* (C1 TEST B) the reset reason before core 1's start reads it */
     cpu1_boot();                                /* (C1 TEST A) core 1 first of all: before any guard, the keys, the flash ID
                                                  * and the settings; always (the bar marks still skip it after a crash) */
     fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
