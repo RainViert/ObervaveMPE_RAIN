@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain61 – 2026-12-05
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Each kit key its own level: a kit key held + SELECT, -24 .. +6 dB in 1 dB steps (the screen says e.g. "D LEVEL -12
+  dB"), kept with the MEMORY slot like the key's sound (+ PRESETS) and tuning (+ ALGORITHM). Older slots load with
+  every key as it was.
+- Fixed: the settings of some older stores did not convert (only the first nine sizes were tried).
+
 ## 3.5-rain60 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

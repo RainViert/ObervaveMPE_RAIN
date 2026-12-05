@@ -46,6 +46,7 @@ typedef struct {
     int32_t dsd[3], ksd[3];                     /* (RAIN 12) the matrix on its sends into DELAY, DELAY 2, REVERB: the change
                                                  * of the track's send (-127..127), as gains this block (Q15, 0: none) */
     uint8_t kp;                                 /* (RAIN 28) a drum kit's piece + 1 (its own sound, kpt[]), 0: the track's */
+    uint16_t kg;                                /* (RAIN 61) a kit key's level, Q12 (4096 for every other note) */
     uint8_t xon, xb, xp, xs;                    /* (RAIN 37) an MPE pattern's note: which of its bend, pressure, slide it has
                                                  * had (bits 0..2), and their values (as ctl_sx) */
 } voice_t;
@@ -173,6 +174,7 @@ static volatile uint8_t kit_busy;
 #define OUT_LIM 24576u                          /* (RAIN 32) the leveller's ceiling: 0.75 of full scale */
 static uint32_t out_env;                        /* its peak follower (the output stage's input, Q15) */
 static volatile uint8_t ctl_kit[NPART][12];
+static volatile uint16_t ctl_klvl[NPART][12];  /* (RAIN 61) each kit key's level, Q12 (4096: as it is) */
 static volatile int8_t ctl_ktune[NPART][12];   /* (RAIN 33) each kit key's tuning, semitones */     /* (RAIN 31) each track's kit keys as played: 0 silent, 1..NKP a synthesized
                                                  * drum, NKP + 1 the key's program (kit_base[NKP + pitch class]) */               /* the main loop is copying kit_base: this block keeps kit_p as it was */
 static uint8_t kit_trk;                         /* the track whose kit played last: its knobs move the drums */
@@ -206,6 +208,7 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     const part_t *g0 = start_kp ? &kpt[(start_kp - 1u) % NKT] : &pt[part];
     const uint8_t *pv = g0->p->v;
     v->kp = start_kp;
+    v->kg = 4096;                               /* (RAIN 61) a kit's key sets its own after */
     v->part = (uint8_t)part;
     v->note = (uint8_t)note;
     v->vel = (uint8_t)vel;
@@ -313,6 +316,7 @@ static void voice_trigger(uint32_t part, uint32_t note, uint32_t vel)
         voice_start(&vc[v], part, at, vel, 0, 0);
         start_kp = 0;
         vc[v].note = (uint8_t)note;             /* (the key: its light, the choke) */
+        vc[v].kg = ctl_klvl[part % NPART][pc];  /* (RAIN 61) the key's level */
         vc[v].grp = 0;
         return;
     }
@@ -902,6 +906,7 @@ static void voice_block(voice_t *v, uint32_t card)
     }
     if (mx[MXD_AMP]) a = (int32_t)(((int64_t)a * clampi(32767 + mx[MXD_AMP], 0, 65534)) >> 15);   /* (RAIN 9) up to x 2 */
     v->amp1 = (a * g->gain_q12) >> 12;          /* the sound's VOLUME */
+    if (v->kg != 4096u) v->amp1 = (int32_t)(((int64_t)v->amp1 * v->kg) >> 12);   /* (RAIN 61) a kit key's level */
     ui_vlevel[card] = a;
     ui_vnote[card] = v->note;
 }

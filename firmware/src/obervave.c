@@ -82,6 +82,7 @@ static struct {
     uint8_t rec_mode, mpe_rec, recm_ok;         /* (RAIN 38) REC: 0 OVERDUB, 1 REPLACE; MPE REC: 0 NOTES (an MPE pattern), 1 TRACK */
     uint8_t rec_own, rown_ok;                   /* (RAIN 40) MIDI IN while REC: 0 ALL CH (any channel to the track recording), 1 OWN CH */
     uint8_t mpe_lo, mpe_hi, mpech_ok;           /* (RAIN 53) MPE's member channels, lo..hi (1..16): 2..16 at first */
+    int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok;  /* (RAIN 61) each kit key's level in dB (-24..+6), with the slots */
 } set;
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
@@ -90,6 +91,8 @@ static struct {
 #define RECM_OK 0x6Eu
 #define ROWN_OK 0x7Fu
 #define MPECH_OK 0x8Du
+#define KLVL_OK 0x9Cu
+static const uint16_t KLVL_Q12[31] = {258,290,325,365,410,460,516,579,649,728,817,917,1029,1154,1295,1453,1631,1830,2053,2303,2584,2900,3254,3651,4096,4596,5157,5786,6492,7284,8173};   /* (RAIN 61) -24..+6 dB */
 static char c1_text[40], c1_text2[40] = "SECOND CORE";                        /* (RAIN 22) the last failure in words, shown again on SELECT */
 static uint8_t c1_why;                          /* (RAIN 19) why the second core failed this power-on (0: it did not) */
 #ifndef OBV_HOST
@@ -391,6 +394,7 @@ static void kit_sync(void)
             uint32_t e = kit_entry(t, k);
             ctl_kit[t][k] = (uint8_t)(e == KE_OFF ? 0u : e < KE_PROG ? e - KE_PC + 1u : NKP + 1u);
             ctl_ktune[t][k] = set.kit_tune[t][k];   /* (RAIN 33) */
+            ctl_klvl[t][k] = KLVL_Q12[clampi(set.kit_lvl[t][k], -24, 6) + 24];   /* (RAIN 61) */
         }
     if (live_p[seq_trk % NTRK].v[P_MODE] >= M_KIT) kt = seq_trk % NTRK;
     else for (t = 0; t < NTRK; t++) if (live_p[t].v[P_MODE] >= M_KIT) { kt = t; break; }
@@ -459,9 +463,16 @@ typedef struct {
     uint8_t mm_ok;
     uint8_t kit[NTRK][12], kit_ok;              /* (RAIN 31) the kits' keys with the slot; kit_ok = KIT_OK */
     int8_t kit_tune[NTRK][12]; uint8_t ktune_ok;   /* (RAIN 33) their tuning; ktune_ok = KTUNE_OK */
+    int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok;  /* (RAIN 61) their levels; klvl_ok = KLVL_OK */
 } mixset_t;
 #define MM_OK 0x6Du
 typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; } psnd_t;
+typedef struct {                                /* (RAIN 61) a slot as rain33-60 saved it: without the levels (read, never written) */
+    uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK];
+    struct { uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
+             uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp; uint8_t rn[RN_N];
+             mm_slot_t mm[NTRK][MM_N]; uint8_t mm_ok; uint8_t kit[NTRK][12], kit_ok; int8_t kit_tune[NTRK][12]; uint8_t ktune_ok; } mx;
+} psnd_v4_t;
 typedef struct {                                /* (RAIN 33) a slot as rain31-32 saved it: without the tuning (read, never written) */
     uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK];
     struct { uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
@@ -487,6 +498,8 @@ typedef struct {                                /* (RAIN 5) a slot as saved befo
 static int slot_load_rn(uint32_t i, void *a, uint32_t na, psnd_t *b)   /* (RAIN 5) a slot of either size; an old one's rn[] zero */
 {
     if (!slot_load(i, a, na, b, sizeof *b)) return 0;
+    memset(b, 0, sizeof *b);
+    if (!slot_load(i, a, na, b, sizeof(psnd_v4_t))) { b->mx.klvl_ok = 0; return 0; }   /* (RAIN 61) rain33-60's: levels as they are */
     memset(b, 0, sizeof *b);
     if (!slot_load(i, a, na, b, sizeof(psnd_v3_t))) { b->mx.ktune_ok = 0; return 0; }   /* (RAIN 33) rain31-32's: untuned */
     memset(b, 0, sizeof *b);
@@ -522,6 +535,7 @@ static void mx_from_set(mixset_t *m)
     memcpy(m->mm, set.mm, sizeof m->mm); m->mm_ok = MM_OK;   /* (RAIN 9) */
     memcpy(m->kit, set.kit, sizeof m->kit); m->kit_ok = KIT_OK;   /* (RAIN 31) */
     memcpy(m->kit_tune, set.kit_tune, sizeof m->kit_tune); m->ktune_ok = KTUNE_OK;   /* (RAIN 33) */
+    memcpy(m->kit_lvl, set.kit_lvl, sizeof m->kit_lvl); m->klvl_ok = KLVL_OK;   /* (RAIN 61) */
 }
 static void mx_to_set(const mixset_t *m)        /* into the settings and the engine */
 {
@@ -545,6 +559,8 @@ static void mx_to_set(const mixset_t *m)        /* into the settings and the eng
     else memset(set.kit, 0, sizeof set.kit);
     if (m->ktune_ok == KTUNE_OK) memcpy(set.kit_tune, m->kit_tune, sizeof set.kit_tune);   /* (RAIN 33) */
     else memset(set.kit_tune, 0, sizeof set.kit_tune);
+    if (m->klvl_ok == KLVL_OK) memcpy(set.kit_lvl, m->kit_lvl, sizeof set.kit_lvl);   /* (RAIN 61) */
+    else memset(set.kit_lvl, 0, sizeof set.kit_lvl);
     mix_apply();
     rain_apply();
 }
@@ -2713,9 +2729,9 @@ static void app_main(void)
         {                                       /* (RAIN) the settings of an earlier RAIN (or OberVave's own): kept, the
                                                  * newer bytes from zero (their ok bytes then set the defaults below) */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-            const uint32_t SZ[13] = {sizeof set, SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
+            const uint32_t SZ[14] = {sizeof set, SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
             uint32_t z;
-            for (z = 0; z < 9u; z++) {
+            for (z = 0; z < sizeof SZ / sizeof SZ[0]; z++) {   /* (RAIN 61: every size; was the first 9) */
                 set_rc = settings_load(&set, SZ[z]);
                 if (!set_rc) { memset((uint8_t *)&set + SZ[z], 0, sizeof set - SZ[z]); break; }
             }
@@ -2771,6 +2787,7 @@ static void app_main(void)
     if (set.rown_ok != ROWN_OK || set.rec_own > 1u) { set.rec_own = 0; set.rown_ok = ROWN_OK; }   /* (RAIN 40) ALL CH */
     if (set.recm_ok != RECM_OK || set.rec_mode > 1u || set.mpe_rec > 1u) { set.rec_mode = set.mpe_rec = 0; set.recm_ok = RECM_OK; }   /* (RAIN 38) */
     if (set.ktune_ok != KTUNE_OK) { memset(set.kit_tune, 0, sizeof set.kit_tune); set.ktune_ok = KTUNE_OK; }   /* (RAIN 33) untuned */
+    if (set.klvl_ok != KLVL_OK) { memset(set.kit_lvl, 0, sizeof set.kit_lvl); set.klvl_ok = KLVL_OK; }   /* (RAIN 61) as they are */
     if (set.rain9_ok != RAIN9_OK) { memset(set.mm, 0, sizeof set.mm); set.mm_slot = 0; set.rain9_ok = RAIN9_OK; }   /* (RAIN 9) */
     if (set.rain4_ok != RAIN4_OK) { set.d1_pp = 0; set.rain4_ok = RAIN4_OK; }   /* (RAIN 4) mono, as rain4 */
     if (set.rain3_ok != RAIN3_OK) {             /* (RAIN 3) DELAY 2: a dotted eighth, no sends yet */
@@ -3127,7 +3144,25 @@ static void app_main(void)
                                                  * the MIXER the next pattern (on the bar), else the tempo */
             static char msg[16];
             uint32_t t = seq_trk % NTRK, len = pat.trk[t].len;
-            if (is_seq_page(page) && seq_view == SV_SLOTS && !layer) {   /* MEMORY: SELECT = the action */
+            if (live_p[t].v[P_MODE] >= M_KIT && kit_key != 0xFF) {
+                /* (RAIN 61) a kit, a key held: SELECT = that key's level, -24..+6 dB. Kept with the MEMORY slot */
+                static const char *const NN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+                static char m[24];
+                uint32_t pc = kit_key % 12u;
+                int32_t v = clampi((int32_t)set.kit_lvl[t][pc] + e, -24, 6);
+                set.kit_lvl[t][pc] = (int8_t)v;
+                set.klvl_ok = KLVL_OK;
+                trk_edited[t] = 1;
+                set_dirty = 1; set_t = fm1_ms;
+                m[0] = 0; scat(m, NN[pc]); scat(m, " LEVEL ");
+                {   char d[5]; uint32_t a = (uint32_t)(v < 0 ? -v : v), i = 0;
+                    if (v) d[i++] = v < 0 ? '-' : '+';
+                    if (a >= 10u) d[i++] = (char)('0' + a / 10u);
+                    d[i++] = (char)('0' + a % 10u); d[i] = 0;
+                    scat(m, d); scat(m, " dB"); }
+                say(m);
+                dirty_hdr = dirty_page = 1;
+            } else if (is_seq_page(page) && seq_view == SV_SLOTS && !layer) {   /* MEMORY: SELECT = the action */
                 mem_turn(e, 1);
                 dirty_page = dirty_steps = 1;
             } else if (is_seq_page(page) && SV_ENTRY(seq_view) && !layer) {
