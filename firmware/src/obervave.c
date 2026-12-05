@@ -112,15 +112,17 @@ static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW
                                            "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
 #define NDR 5u                                  /* (RAIN 14: + 1/16) */
 #define DRATE(x) ((x) % NDR)
-static const uint16_t DR_MAX_MS[NDR] = {740, 1480, 2970, 5940, 11880};   /* (RAIN 2) what each RATE's lines hold */
+static const uint16_t DR_MAX_MS[NDR] = {1200, 2400, 4800, 9600, 19200};   /* (RAIN 2) what each RATE's lines hold
+                                                 * (RAIN 56: DELAY 1's line 1.2 s, was 740 ms) */
+static const uint16_t DR2_MAX_MS[NDR] = {910, 1820, 3640, 7280, 14560};    /* (RAIN 56) DELAY 2's, 0.91 s */
 #define RAIN_OK 0x7Au
 #define NMPE 6u
 static const uint8_t MPE_RANGE[NMPE] = {0, 2, 12, 24, 48, 96};
 static const char *const MD_NAME[NMD] = {"OFF", "LEVEL", "CUTOFF", "VIBRATO", "PWM"};
 static const char *const DR_NAME[NDR] = {"FULL", "1/2", "1/4", "1/8", "1/16"};
-static uint32_t dly_eff_ms(uint32_t mode, uint32_t ms, uint32_t rate, uint32_t pp)   /* (RAIN 2) 0: SYNC; else the ms as it sounds */
+static uint32_t dly_eff_ms(uint32_t mode, uint32_t ms, uint32_t rate, uint32_t pp, uint32_t two)   /* (RAIN 2) 0: SYNC; else the ms as it sounds */
 {
-    uint32_t mx = DR_MAX_MS[DRATE(rate)] >> (pp ? 1 : 0);   /* (RAIN 4: the ping-pong on half the line) */
+    uint32_t mx = (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(rate)] >> (pp ? 1 : 0);   /* (RAIN 4: the ping-pong on half the line) */
     return mode ? (ms > mx ? mx : ms < 10u ? 10u : ms) : 0u;
 }
 static void rain_apply(void)                    /* (RAIN) the settings into the engine */
@@ -131,9 +133,9 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
     ctl_dly_sh = DRATE(set.dly_rate);
     ctl_dly_pp = set.d1_pp & 1u;
     ctl_d2_rev = set.d1_pp >> 1 & 1u;           /* (RAIN 13) */
-    ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, ctl_dly_pp);
+    ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, ctl_dly_pp, 0);
     ctl_d2_div = set.d2_div % NDDIV; ctl_d2_fb = set.d2_fb & 127u; ctl_d2_tone = set.d2_tone & 127u; ctl_d2_mix = set.d2_mix & 127u;
-    ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, set.d1_pp >> 1 & 1u);
+    ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, set.d1_pp >> 1 & 1u, 1);
     {
         uint32_t t;
         for (t = 0; t < NTRK; t++) ctl_mix_dly2[t] = (uint8_t)(set.mix_dly2[t] > 127u ? 127u : set.mix_dly2[t]);
@@ -191,7 +193,7 @@ static int set_rc;                              /* (RAIN) the settings' load */
 typedef struct { uint32_t tag; uint8_t used[PS_N], pad[2]; patch_t p[PS_N]; } psect_t;
 _Static_assert(sizeof(psect_t) <= SETTINGS_MAX, "a program sector outgrew its flash sector");
 _Static_assert(NPSECT * PS_N >= NPROG, "too few program sectors");
-static psect_t psect[NPSECT] __attribute__((section(".pool")));   /* (RAIN 54: in the pool) */
+static psect_t psect[NPSECT] __attribute__((section(".lowram")));   /* (RAIN 54: in the pool; RAIN 56: in the low RAM) */
 static uint32_t ps_dirty;                       /* bit i: program sector i to save */
 
 static uint32_t page = PG_PERFORM, hold;       /* hold: bit t = track t's HOLD */
@@ -1311,7 +1313,7 @@ static void draw_page(void)
             else if (r == 0u && i == 3 && !d2) { v = set.d1_pp & 1u; mx = 1; scat(k[i].value, v ? "PINGPONG" : "MONO"); }   /* (RAIN 4) */
             else if (r == 0u && i == 3) { v = set.d1_pp >> 1 & 1u; mx = 1; scat(k[i].value, v ? "REVERSE" : "FWD"); }   /* (RAIN 13) */
             else if (r == 0u && i == 2) {        /* (RAIN 2) the time as it sounds (the RATE's most at most) */
-                uint32_t ms = dly_eff_ms(1, d2 ? D2_MS : DLY_MS, rt, d2 ? set.d1_pp >> 1 & 1u : set.d1_pp & 1u);
+                uint32_t ms = dly_eff_ms(1, d2 ? D2_MS : DLY_MS, rt, d2 ? set.d1_pp >> 1 & 1u : set.d1_pp & 1u, d2);
                 if (ms < 1000u) { fmt_u(k[i].value, ms); scat(k[i].value, "ms"); }
                 else { char t[8]; fmt_u(k[i].value, ms / 1000u); scat(k[i].value, "."); fmt_u(t, (ms % 1000u) / 10u + 100u); scat(k[i].value, t + 1); scat(k[i].value, "s"); }
                 v = ms * 127u / 5940u; mx = 127;
@@ -3212,8 +3214,8 @@ static void app_main(void)
                     }
                     else if (k == 2 && *md) {   /* (RAIN 2) about 2 % a click, 1 ms at the least */
                         uint32_t pp = page == PG_DELAY2 ? set.d1_pp & 1u : set.d1_pp >> 1 & 1u;
-                        int32_t ms = (int32_t)dly_eff_ms(1, *lo | (uint32_t)*hi << 8, *rt, pp), st = ms / 50;
-                        ms = clampi(ms + e * (st < 1 ? 1 : st), 10, DR_MAX_MS[DRATE(*rt)] >> pp);
+                        int32_t ms = (int32_t)dly_eff_ms(1, *lo | (uint32_t)*hi << 8, *rt, pp, page == PG_DLY2P), st = ms / 50;
+                        ms = clampi(ms + e * (st < 1 ? 1 : st), 10, (page == PG_DLY2P ? DR2_MAX_MS : DR_MAX_MS)[DRATE(*rt)] >> pp);
                         *lo = (uint8_t)ms; *hi = (uint8_t)(ms >> 8);
                     }
                 } else if (page == PG_DLY2) {   /* (RAIN 3) DELAY 2 */

@@ -248,10 +248,13 @@ def check(img, syms, dis, rt):
         mm = re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M)
         return int(mm.group(1), 16) if mm else 0
     ram = sym("_bss_end") - 0x01C08000
-    pool = sym("_pool_end") - 0x01C20000
-    notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 98304; pool {pool} B of 344064")
-    if ram > 96 * 1024:
-        errors.append(f"RAM .data+.bss {ram} B > 96 KiB")
+    pool = sym("_pool_end") - sym("_pool_start")    # (RAIN 56: RAM 64 KiB, the pool from 0x01C18000)
+    low = sym("_lr_end") - 0x01C00000
+    notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 65536; pool {pool} B of 376832; low RAM to {low} of 32512")
+    if ram > 64 * 1024:
+        errors.append(f"RAM .data+.bss {ram} B > 64 KiB")
+    if pool > 0x5C000 or low > 0x7F00:
+        errors.append("pool or low RAM overflows")
     return errors, notes
 
 

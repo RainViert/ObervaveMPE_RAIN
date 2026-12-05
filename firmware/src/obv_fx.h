@@ -9,7 +9,11 @@
 #define REV_DIV 2u                              /* (RAIN 7: half, for CPU time; was 1) */
 #endif
 #define RVL(x) ((uint32_t)((x) * 44100u / 29761u / REV_DIV))   /* the paper's 29761 Hz lengths at our rate */
-#define DLY_MAX 32768u                          /* a side of the delay: 743 ms */
+#define DLY_MAX 32768u                          /* (the ping-pong's old halves; RAIN 56: the lines are longer now) */
+/* (RAIN 56) the delays' lines are no longer powers of two: DELAY 1 1.2 s, DELAY 2 0.92 s at the full rate (was 743 ms
+ * each), from the RAM rain54 freed. A read wraps by a test instead of a mask (two per sample: little, on core 1) */
+#define DL1_N 53000u
+#define DL2_N 40448u
 #define CHO_N 1024u
 #define REV_PRE_N (8192u / REV_DIV)             /* up to 120 ms of pre-delay */
 #define RV_IN1 RVL(142)
@@ -32,7 +36,7 @@
                (x) <= 2048u ? 2048u : (x) <= 4096u ? 4096u : (x) <= 8192u ? 8192u : (x) <= 16384u ? 16384u : 32768u)
 #define REV_P2 (P2(REV_PRE_N) + P2(RV_IN1) + P2(RV_IN2) + P2(RV_IN3) + P2(RV_IN4) + P2(RV_AP1 + 16u) + P2(RV_D1) + P2(RV_AP2) + \
                 P2(RV_D2) + P2(RV_AP3 + 16u) + P2(RV_D3) + P2(RV_AP4) + P2(RV_D4))
-#define FX_MEM_N (P2(CHO_N) + 2u * DLY_MAX + REV_P2)
+#define FX_MEM_N (P2(CHO_N) + DL1_N + DL2_N + REV_P2)
 
 typedef struct { int16_t *b; uint32_t len, w, n; } line_t;   /* w: where the next sample goes; len a power of two (the
                                                  * buffer), n the length asked for (an allpass's delay) */
@@ -50,6 +54,18 @@ static inline __attribute__((always_inline)) int32_t soft16(int32_t v)
     return v < 0 ? -y : y;
 }
 static void line_init(line_t *l, uint32_t len) { l->b = fx_mem + fx_used; l->n = len; l->len = P2(len); l->w = 0; fx_used += l->len; }
+/* (RAIN 56) a line of any length (the delays'): len = n, the index wraps by a test */
+static void dline_init(line_t *l, uint32_t len) { l->b = fx_mem + fx_used; l->n = l->len = len; l->w = 0; fx_used += len; }
+static inline __attribute__((always_inline)) int32_t dline_read(const line_t *l, uint32_t back)   /* 1 <= back <= len */
+{
+    int32_t i = (int32_t)l->w - (int32_t)back;
+    return l->b[i < 0 ? i + (int32_t)l->len : i];
+}
+static inline __attribute__((always_inline)) void dline_write(line_t *l, int32_t v)
+{
+    l->b[l->w] = (int16_t)sat16(v);
+    if (++l->w >= l->len) l->w = 0;
+}
 static inline __attribute__((always_inline)) int32_t line_read(const line_t *l, uint32_t back)   /* 1 <= back <= len */
 {
     return l->b[(l->w - back) & (l->len - 1u)];
@@ -124,15 +140,15 @@ static uint32_t fx_odd;
 static void fx_init(void)
 {
     line_init(&cho, CHO_N);
-    line_init(&dl, DLY_MAX);
-    line_init(&dr, DLY_MAX);
+    dline_init(&dl, DL1_N);
+    dline_init(&dr, DL2_N);
     line_init(&rv_pre, REV_PRE_N);
     line_init(&rv_in[0], RV_IN1); line_init(&rv_in[1], RV_IN2); line_init(&rv_in[2], RV_IN3); line_init(&rv_in[3], RV_IN4);
     line_init(&rv_ap1, RV_AP1 + 16u); line_init(&rv_d1, RV_D1); line_init(&rv_ap2, RV_AP2); line_init(&rv_d2, RV_D2);
     line_init(&rv_ap3, RV_AP3 + 16u); line_init(&rv_d3, RV_D3); line_init(&rv_ap4, RV_AP4); line_init(&rv_d4, RV_D4);
     dly1.cur = dly1.time = dly2.cur = dly2.time = 11025 << 16;
-    ppl.b = dl.b; ppl.len = ppl.n = DLY_MAX / 2u; ppl.w = 0;
-    ppr.b = dl.b + DLY_MAX / 2u; ppr.len = ppr.n = DLY_MAX / 2u; ppr.w = 0;
+    ppl.b = dl.b; ppl.len = ppl.n = DL1_N / 2u; ppl.w = 0;   /* (RAIN 56: 600 ms a side) */
+    ppr.b = dl.b + DL1_N / 2u; ppr.len = ppr.n = DL1_N / 2u; ppr.w = 0;
     fx_ready = 1;
 }
 
@@ -146,7 +162,7 @@ static inline int32_t wet_q8(int32_t v)
 
 static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t mv, uint32_t sh, uint32_t ms, uint32_t quarter, uint32_t pp, uint32_t fed)
 {
-    uint32_t samples, mx = (pp ? DLY_MAX / 2u : DLY_MAX) - 4u;
+    uint32_t samples, mx = (pp ? d->ln->len / 2u : d->ln->len) - 4u;
     if (!fx_ready) { d->active = 0; return; }   /* (RAIN 5) no line yet */
     d->mix = wet_q8(mv);                        /* (RAIN 11) wet up to 1.4 of the dry (Q8), was 0.7 */
     d->fb = fbv * 250;                          /* up to 0.97 */
@@ -154,7 +170,7 @@ static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t m
     if ((sh & 7u) != d->sh || pp != d->pp) {    /* (RAIN) a new RATE (or ping-pong / mono): from silence */
         uint32_t i;
         d->sh = sh & 7u; d->pp = pp;
-        for (i = 0; i < DLY_MAX; i++) d->ln->b[i] = 0;
+        for (i = 0; i < d->ln->len; i++) d->ln->b[i] = 0;
         d->n = 0; d->acc = d->lp = d->y0 = d->y1 = d->lpr = d->y0r = d->y1r = 0; d->rk = 0;
         d->cur = -1;                            /* (below: straight to the time, the line is empty: no tape slew) */
     }
@@ -196,6 +212,12 @@ static inline __attribute__((always_inline)) int32_t line_read_q16(const line_t 
 {
     uint32_t b = (uint32_t)back_q16 >> 16;
     int32_t f = (back_q16 >> 8) & 255, a = line_read(l, b), c = line_read(l, b + 1u);
+    return a + (((c - a) * f) >> 8);
+}
+static inline __attribute__((always_inline)) int32_t dline_read_q16(const line_t *l, int32_t back_q16)   /* (RAIN 56) */
+{
+    uint32_t b = (uint32_t)back_q16 >> 16;
+    int32_t f = (back_q16 >> 8) & 255, a = dline_read(l, b), c = dline_read(l, b + 1u);
     return a + (((c - a) * f) >> 8);
 }
 /* 4-point Hermite for a tap that is always moving (no treble loss between the samples; RAIN 13: the chorus reads
@@ -367,8 +389,8 @@ static inline __attribute__((always_inline)) int32_t rev_read(dly_t *d)
     if (k >= L) k = 0;
     kb = k + (L >> 1);
     if (kb >= L) kb -= L;
-    ra = line_read(d->ln, 2u * (uint32_t)k + 1u);
-    rb = line_read(d->ln, 2u * (uint32_t)kb + 1u);
+    ra = dline_read(d->ln, 2u * (uint32_t)k + 1u);
+    rb = dline_read(d->ln, 2u * (uint32_t)kb + 1u);
     ta = (int32_t)(((int64_t)k * d->inv) >> 15); ta = 32767 - clampi(2 * ta - 32767 < 0 ? 32767 - 2 * ta : 2 * ta - 32767, 0, 32767);
     tb = (int32_t)(((int64_t)kb * d->inv) >> 15); tb = 32767 - clampi(2 * tb - 32767 < 0 ? 32767 - 2 * tb : 2 * tb - 32767, 0, 32767);
     d->rk = k + 1;
@@ -379,7 +401,7 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
 {
     int32_t w;
     if (d->pp) {                                /* (RAIN 13) DELAY 2 reverse (DELAY 1's pp is the ping-pong: not here) */
-        if (!d->sh) w = rev_read(d), d->lp += ((w - d->lp) * d->tk) >> 8, line_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
+        if (!d->sh) w = rev_read(d), d->lp += ((w - d->lp) * d->tk) >> 8, dline_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
         else {
             uint32_t m = (1u << d->sh) - 1u;
             d->acc += in;
@@ -388,7 +410,7 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
                 if (tk > 256) tk = 256;
                 w = rev_read(d);
                 d->lp += ((w - d->lp) * tk) >> 8;
-                line_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+                dline_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
                 d->acc = 0;
                 d->y0 = d->y1; d->y1 = w;
             }
@@ -400,9 +422,9 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
     if (!d->sh) {
         if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
         else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-        w = line_read_q16(d->ln, d->cur);
+        w = dline_read_q16(d->ln, d->cur);
         d->lp += ((w - d->lp) * d->tk) >> 8;
-        line_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
+        dline_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         d->acc += in;
@@ -412,9 +434,9 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
             if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
             else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
             if (d->cur < (2 << 16)) d->cur = 2 << 16;
-            w = line_read_q16(d->ln, d->cur);
+            w = dline_read_q16(d->ln, d->cur);
             d->lp += ((w - d->lp) * tk) >> 8;
-            line_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+            dline_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
             d->acc = 0;
             d->y0 = d->y1; d->y1 = w;
         }
@@ -431,12 +453,12 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
     if (!d->sh) {
         if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
         else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-        wl = line_read_q16(&ppl, d->cur);
-        wr = line_read_q16(&ppr, d->cur);
+        wl = dline_read_q16(&ppl, d->cur);
+        wr = dline_read_q16(&ppr, d->cur);
         d->lp += ((wr - d->lp) * d->tk) >> 8;
         d->lpr += ((wl - d->lpr) * d->tk) >> 8;
-        line_write(&ppl, soft16(in + ((d->lp * d->fb) >> 15)));
-        line_write(&ppr, soft16((d->lpr * d->fb) >> 15));
+        dline_write(&ppl, soft16(in + ((d->lp * d->fb) >> 15)));
+        dline_write(&ppr, soft16((d->lpr * d->fb) >> 15));
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         int32_t f;
@@ -447,12 +469,12 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
             if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
             else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
             if (d->cur < (2 << 16)) d->cur = 2 << 16;
-            wl = line_read_q16(&ppl, d->cur);
-            wr = line_read_q16(&ppr, d->cur);
+            wl = dline_read_q16(&ppl, d->cur);
+            wr = dline_read_q16(&ppr, d->cur);
             d->lp += ((wr - d->lp) * tk) >> 8;
             d->lpr += ((wl - d->lpr) * tk) >> 8;
-            line_write(&ppl, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
-            line_write(&ppr, soft16((d->lpr * d->fb) >> 15));
+            dline_write(&ppl, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+            dline_write(&ppr, soft16((d->lpr * d->fb) >> 15));
             d->acc = 0;
             d->y0 = d->y1; d->y1 = wl;
             d->y0r = d->y1r; d->y1r = wr;
