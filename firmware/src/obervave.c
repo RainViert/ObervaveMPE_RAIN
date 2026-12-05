@@ -112,9 +112,9 @@ static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW
                                            "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
 #define NDR 5u                                  /* (RAIN 14: + 1/16) */
 #define DRATE(x) ((x) % NDR)
-static const uint16_t DR_MAX_MS[NDR] = {1200, 2400, 4800, 9600, 19200};   /* (RAIN 2) what each RATE's lines hold
-                                                 * (RAIN 56: DELAY 1's line 1.2 s, was 740 ms) */
-static const uint16_t DR2_MAX_MS[NDR] = {910, 1820, 3640, 7280, 14560};    /* (RAIN 56) DELAY 2's, 0.91 s */
+static const uint16_t DR_MAX_MS[NDR] = {1040, 2080, 4160, 8320, 16640};   /* (RAIN 2) what each RATE's lines hold
+                                                 * (RAIN 57: DELAY 1's line 1.05 s, was 740 ms) */
+static const uint16_t DR2_MAX_MS[NDR] = {740, 1480, 2970, 5940, 11880};    /* (RAIN 56) DELAY 2's (RAIN 57: 0.74 s again) */
 #define RAIN_OK 0x7Au
 #define NMPE 6u
 static const uint8_t MPE_RANGE[NMPE] = {0, 2, 12, 24, 48, 96};
