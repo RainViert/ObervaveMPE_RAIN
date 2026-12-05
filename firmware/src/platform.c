@@ -630,6 +630,8 @@ void fm1_cstart(void)
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
     for (s = _c1_load, d = _c1_start; d < _c1_end; s++, d++) *d = *s;   /* (RAIN 17) core 1's waiting loop */
     fm1_mailbox_clear();
+    cpu1_boot();                                /* (C1 TEST A) core 1 first of all: before any guard, the keys, the flash ID
+                                                 * and the settings; always (the bar marks still skip it after a crash) */
     fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
     fm1_boot.p3_rst = (uint8_t)p3;
     if (boot_mode == BOOT_RECOVERY || recovery_key())
@@ -641,8 +643,7 @@ void fm1_cstart(void)
 #else
     flash_ok = FL_JEDEC_OK(FL_FAR(fl_jedec_ram)());
 #endif
-    if (!(boot_keys & 1u << FM1_BTN_OCT_UP) && obv_cores_wanted())
-        cpu1_boot();                            /* (RAIN 17) before the audio and the timers (started later, X0X's never
+    (void)obv_cores_wanted;                     /* (C1 TEST A: started above) */                            /* (RAIN 17) before the audio and the timers (started later, X0X's never
                                                  * reached its entry). (RAIN 18) only when the settings ask for it (off by
                                                  * default) and OCT+ is not held: one core else, as rain16 */
     ota_boot_cleanup();
