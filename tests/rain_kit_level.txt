@@ -1,0 +1,22 @@
+# (RAIN 61) SOUND KIT (76): D (snare) played, then D held + SELECT down 12 (-12 dB), D again: a quarter of the level
+3000 midi 0xC0 75 0
+3300 midi 0x90 50 110
+3340 midi 0x80 50 0
+4500 keys 0x200
+4600 enc 0 -1
+4640 enc 0 -1
+4680 enc 0 -1
+4720 enc 0 -1
+4760 enc 0 -1
+4800 enc 0 -1
+4840 enc 0 -1
+4880 enc 0 -1
+4920 enc 0 -1
+4960 enc 0 -1
+5000 enc 0 -1
+5040 enc 0 -1
+5130 shot
+5300 keys 0
+5600 midi 0x90 50 110
+5640 midi 0x80 50 0
+7000 end
