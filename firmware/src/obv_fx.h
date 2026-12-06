@@ -101,9 +101,36 @@ static uint32_t rv_div = 2, rvt[NRT];          /* (RAIN 57) the reverb's rate di
 #define SP_K 5u
 #define SP_NL 1490u
 #define SP_NR 1709u
-static volatile uint32_t ctl_rv_spring;         /* (main loop writes) 1: SPRING */
+static volatile uint32_t ctl_rv_spring;         /* (main loop writes) the type: 0 PLATE, 1 SPRING, 2 REVERSE (RAIN 63) */
 static uint32_t rv_spring, sp_j;
 static int32_t sp_st[2][SP_M * SP_K];
+/* (RAIN 63) the REVERSE type (as the hardware halls do it live: the future cannot be had): the send, diffused by four
+ * allpasses, into a window of up to 0.72 s chained through the plate's eight long lines; 32 taps across it whose
+ * levels rise with their delay, so the sound swells after the note and stops dead at the window's end (SIZE: 0.1 ..
+ * 0.72 s). Taps even left, odd right, each a little off the grid (no comb). DAMP the tone, PRE-DLY, MIX as the others */
+#define RR_T 32u
+static line_t *const RR_SEG[8] = {&rv_d1, &rv_d2, &rv_d3, &rv_d4, &rv_ap2, &rv_ap4, &rv_ap1, &rv_ap3};
+static uint8_t rr_seg[RR_T];
+static uint16_t rr_back[RR_T];
+static int32_t rr_g[RR_T], rr_lp[2], rr_out = 32767;
+static const int8_t RR_JIT[RR_T] = {3, -7, 5, -2, 8, -5, 1, -8, 6, -3, 7, -6, 2, -4, 9, -1, -5, 4, -9, 6, -2, 7, -7, 3, 5, -6, 8, -3, -8, 2, 4, -4};
+static void rr_taps(uint32_t size)              /* (fx_block) the taps for a window of SIZE */
+{
+    uint32_t tot = 0, i, j, w;
+    for (i = 0; i < 8u; i++) tot += RR_SEG[i]->len;
+    w = 4410u + size * (tot - 4410u - 64u) / 127u;
+    rr_out = 16384 + (int32_t)(size * 16383u / 127u);   /* (a short window packs its taps: half as loud) */
+    for (j = 0; j < RR_T; j++) {
+        int32_t d = (int32_t)(w * (j + 1u) / RR_T) + RR_JIT[j] * (int32_t)(w / 1024u + 1u), r;
+        uint32_t k = 0;
+        if (d < 1) d = 1;
+        if ((uint32_t)d > tot) d = (int32_t)tot;
+        r = d;
+        while (k < 7u && (uint32_t)r > RR_SEG[k]->len) { r -= (int32_t)RR_SEG[k]->len; k++; }
+        rr_seg[j] = (uint8_t)k; rr_back[j] = (uint16_t)r;
+        rr_g[j] = (int32_t)((j + 1u) * (j + 1u) * 8192u / (RR_T * RR_T));   /* (rising: the square of the time, 1/4 at the end) */
+    }
+}
 static int32_t sp_hp, sp_l1[2], sp_l2[2], sp_h[2], sp_g = 20000, sp_k = 12000;
 static int32_t rv_bw = 24000;
 static void rv_rate(uint32_t div)               /* (RAIN 57) the lengths for a rate; the lines from silence */
@@ -123,6 +150,7 @@ static void rv_rate(uint32_t div)               /* (RAIN 57) the lengths for a r
     rv_lp_in = rv_lpl = rv_lpr = rv_yl = rv_yr = 0;
     for (i = 0; i < SP_M * SP_K; i++) sp_st[0][i] = sp_st[1][i] = 0;   /* (RAIN 58) */
     sp_j = 0; sp_hp = sp_l1[0] = sp_l1[1] = sp_l2[0] = sp_l2[1] = sp_h[0] = sp_h[1] = 0;
+    rr_lp[0] = rr_lp[1] = 0;                    /* (RAIN 63) */
 }
 /* (RAIN) the delay's RATE: the lines run at the full rate (0: 743 ms a side) or at 1/2, 1/4, 1/8 of it (1.5, 3, 6 s a
  * side in the same memory, the repeats darker each step). 2^sh samples are averaged into an entry; the output glides
@@ -218,6 +246,7 @@ static void fx_block(const patch_t *p, uint32_t quarter)
         rv_spring = ctl_rv_spring;
         rv_rate(fx_lat ? 1u : 2u);
     }
+    if (rv_spring == 2u) rr_taps(p->v[P_REV_SIZE]);   /* (RAIN 63) */
     d = p->v[P_REV_SIZE]; sp_g = 22938 + ((d * 9339) >> 7);   /* (RAIN 58) the spring: 0.70 .. 0.985 a round trip */
     d = p->v[P_REV_DAMP]; sp_k = 15270 - d * 60;               /* ~4.4 .. 1.4 kHz, twice */
     if (rv_div == 1u) {                        /* the same corner at the full rate: k' = 1 - sqrt(1 - k) */
@@ -283,6 +312,32 @@ static inline void spring_tick(int32_t in, int32_t *ol, int32_t *or_)
     sp_j = j + 1u >= SP_K ? 0u : j + 1u;
     *ol = (y[0] * 3 + (y[1] >> 1)) >> 1;        /* (a little of the other: one tank, two pickups; x1.5: as loud as the plate) */
     *or_ = (y[1] * 3 + (y[0] >> 1)) >> 1;
+}
+
+/* (RAIN 63) one REVERSE sample */
+static inline int32_t rr_ap(line_t *l, int32_t x)   /* an allpass, g 0.6, of the whole line */
+{
+    int32_t t = dline_read(l, l->len), u = x + ((t * 19661) >> 15);
+    dline_write(l, u);
+    return t - ((u * 19661) >> 15);
+}
+static inline void reverse_tick(int32_t in, int32_t *ol, int32_t *or_)
+{
+    uint32_t i;
+    int32_t x, s[2] = {0, 0};
+    dline_write(&rv_pre, in);
+    x = dline_read(&rv_pre, rev_pre_n);
+    x = rr_ap(&rv_in[0], rr_ap(&rv_in[1], rr_ap(&rv_in[2], rr_ap(&rv_in[3], x))));
+    for (i = 0; i < RR_T; i++) s[i & 1u] += (dline_read(RR_SEG[rr_seg[i]], rr_back[i]) * rr_g[i]) >> 13;
+    for (i = 0; i < 8u; i++) {                  /* the window: each line hands its oldest on to the next */
+        int32_t o = dline_read(RR_SEG[i], RR_SEG[i]->len);
+        dline_write(RR_SEG[i], x);
+        x = o;
+    }
+    rr_lp[0] += ((s[0] - rr_lp[0]) * sp_k + 16384) >> 15;   /* DAMP (the spring's two-pole tone, once) */
+    rr_lp[1] += ((s[1] - rr_lp[1]) * sp_k + 16384) >> 15;
+    *ol = (rr_lp[0] * rr_out) >> 15;
+    *or_ = (rr_lp[1] * rr_out) >> 15;
 }
 
 /* one reverb sample at the half rate: in -> pre-delay -> bandwidth -> 4 diffusers -> the two tank halves */
@@ -562,9 +617,10 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
         else if (do_d1) { int32_t w = dly_run(&dly1, ds[i]); l += w; r += w; }
         if (do_d2) { int32_t w = dly_run(&dly2, ds2[i]); l += w; r += w; }
         if (do_rev) {
-            if (rv_spring) {                    /* (RAIN 58) */
+            if (rv_spring) {                    /* (RAIN 58) the spring; (RAIN 63) the reverse */
                 int32_t yl, yr;
-                spring_tick(rs[i], &yl, &yr);
+                if (rv_spring == 2u) reverse_tick(rs[i], &yl, &yr);
+                else spring_tick(rs[i], &yl, &yr);
                 l += (yl * rm) >> 8;
                 r += (yr * rm) >> 8;
             } else if (rv_div == 2u) {          /* half rate: a pair in, the output interpolated between ticks */

@@ -137,7 +137,7 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
     ctl_dly_sh = DRATE(set.dly_rate);
     ctl_dly_pp = set.d1_pp & 1u;
     ctl_d2_rev = set.d1_pp >> 1 & 1u;           /* (RAIN 13) */
-    ctl_rv_spring = set.d1_pp >> 2 & 1u;        /* (RAIN 58) */
+    ctl_rv_spring = (set.d1_pp >> 2 & 3u) % 3u;   /* (RAIN 58) SPRING; (RAIN 63) REVERSE */
     ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, ctl_dly_pp, 0);
     ctl_d2_div = set.d2_div % NDDIV; ctl_d2_fb = set.d2_fb & 127u; ctl_d2_tone = set.d2_tone & 127u; ctl_d2_mix = set.d2_mix & 127u;
     ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, set.d1_pp >> 1 & 1u, 1);
@@ -1298,8 +1298,8 @@ static void draw_page(void)
             static const char *const RBL[4] = {"TYPE", "RATE", "", ""};
             k[i].label = RBL[i];
             k[i].present = i < 2u;
-            if (!i) { uint32_t t = set.d1_pp >> 2 & 1u; scat(k[i].value, t ? "SPRING" : "PLATE"); k[i].v = t; k[i].max = 1; }
-            else if (i == 1u) { uint32_t f = (set.d1_pp >> 2 & 1u) || cpu1_on(); scat(k[i].value, f ? "FULL" : "HALF"); k[i].v = f; k[i].max = 1; }
+            if (!i) { uint32_t t = (set.d1_pp >> 2 & 3u) % 3u; scat(k[i].value, t == 2u ? "REVERSE" : t ? "SPRING" : "PLATE"); k[i].v = t; k[i].max = 2; }
+            else if (i == 1u) { uint32_t f = (set.d1_pp >> 2 & 3u) || cpu1_on(); scat(k[i].value, f ? "FULL" : "HALF"); k[i].v = f; k[i].max = 1; }
         } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) how REC records */
             static const char *const RCL[4] = {"REC", "MPE", "MIDI IN", ""};
             k[i].label = RCL[i];
@@ -3242,7 +3242,11 @@ static void app_main(void)
                     px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), ra, sh, sy); }
                 trk_edited[seq_trk % NTRK] = 1;
             } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) */
-                if (k == 0) { set.d1_pp = (uint8_t)(e > 0 ? set.d1_pp | 4u : set.d1_pp & ~4u); rain_apply(); set_dirty = 1; set_t = fm1_ms; }
+                if (k == 0) {                   /* (RAIN 63) PLATE SPRING REVERSE: bits 2-3 */
+                    int32_t t = clampi((int32_t)((set.d1_pp >> 2 & 3u) % 3u) + (e > 0 ? 1 : -1), 0, 2);
+                    set.d1_pp = (uint8_t)((set.d1_pp & ~12u) | (uint32_t)t << 2);
+                    rain_apply(); set_dirty = 1; set_t = fm1_ms;
+                }
             } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) */
                 if (k == 0) set.rec_mode = e > 0 ? 1u : 0u;
                 else if (k == 1) set.mpe_rec = e > 0 ? 1u : 0u;
