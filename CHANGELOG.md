@@ -3,6 +3,17 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain63 – 2026-12-06
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Reverse reverb, the third reverb type (FX, REVERB +, TYPE PLATE / SPRING / REVERSE): as hardware reverbs do it
+  live, the hall swells up after the note and stops dead (the future cannot be had live). SIZE is the swell's length,
+  0.1 .. 0.72 s; DAMP the tone, PRE-DLY and MIX as for the others. Four allpasses smear the send, 32 taps across the
+  window rise in level, left and right apart. In the plate's memory, at the full rate, little time.
+- The buttons' dim glow twice as bright (rain49: 8 us a frame, now 16 us), to read the labels better. It costs core 0
+  a few percent.
+
 ## 3.5-rain62 – 2026-12-06
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
