@@ -130,6 +130,7 @@ static uint32_t dly_eff_ms(uint32_t mode, uint32_t ms, uint32_t rate, uint32_t p
 }
 static void rain_apply(void)                    /* (RAIN) the settings into the engine */
 {
+    ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
     ctl_mpe_range = MPE_RANGE[set.mpe % NMPE];
     ctl_mpe_pdst = set.mpe_pdst % NMD; ctl_mpe_pamt = set.mpe_pamt & 127u;
     ctl_mpe_sdst = set.mpe_sdst % NMD; ctl_mpe_samt = set.mpe_samt & 127u;
@@ -1379,7 +1380,7 @@ static void draw_page(void)
             static char c1_tag2[8] = "1C-2.0";   /* (RAIN 21) 1C-2.N: core 1 got to N (0 never ran, 1 its entry, 2 its loop) */
             c1_tag2[5] = (char)('0' + (c1_reached < 3u ? c1_reached : 0u));
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
-            cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
+            cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int == 2u ? " MST" : set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
             ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
         }
     }
@@ -2601,10 +2602,19 @@ static void midi_in(uint32_t notes_only)
     }
 }
 
+static void clk_out(void)                       /* (RAIN 62) SYNC MASTER: the clocks the engine counted, START / STOP with the
+                                                 * sequencer, out on USB-MIDI */
+{
+    static uint32_t sent, run;
+    if (!ctl_clk_master) { sent = ctl_clk_made; run = 0; return; }
+    if (ctl_seq_run != run) { run = ctl_seq_run; midi_send(run ? 0xFAu : 0xFCu, 0, 0); }
+    while (sent != ctl_clk_made) { sent++; midi_send(0xF8u, 0, 0); }
+}
 static void app_idle(void)                      /* lcd.c while a strip goes out, ui_page between the knobs: the notes */
 {
     static uint32_t busy;
     if (!idle_ok || busy) return;
+    clk_out();
     busy = 1;
     keys_in(1);
     midi_in(1);
@@ -2823,6 +2833,7 @@ static void app_main(void)
     for (;;) {
         uint32_t rel, b, sel_up, lit = 0, base = (uint32_t)(KEY0 + 12 * set.oct), np = page;
         int32_t e;
+        clk_out();                              /* (RAIN 62) */
         if (cpu1_bad) {                         /* (RAIN 18) the second core failed (its start crashed, it answered wrong or
                                                  * late): off for good, saved; the user may switch it on again */
             static const char *const WHY[7] = {"", "CRASHED BEFORE", "NO ANSWER", "WRONG RESULT", "TOO LATE", "RESET WHILE RUNNING", "RAM JOB WRONG"};
@@ -2913,10 +2924,11 @@ static void app_main(void)
             say(c1_why && !set.cores2 ? c1_text : set.cores2 ? "2 CORES FROM THE NEXT POWER-ON" : "1 CORE FROM THE NEXT POWER-ON");
             dirty_page = 1;
         }
-        if (sel_up && page == PG_GLOBAL && !layer) {   /* GLOBAL: SELECT pressed = SYNC AUTO / INTERNAL */
-            set.sync_int = !set.sync_int; set_dirty = 1; set_t = fm1_ms;
+        if (sel_up && page == PG_GLOBAL && !layer) {   /* GLOBAL: SELECT pressed = SYNC AUTO / INTERNAL / MASTER (RAIN 62) */
+            set.sync_int = (uint8_t)((set.sync_int + 1u) % 3u); set_dirty = 1; set_t = fm1_ms;
             if (set.sync_int) { ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0; }
-            say(set.sync_int ? "SYNC INTERNAL" : "SYNC AUTO: A MIDI CLOCK LEADS");
+            rain_apply();
+            say(set.sync_int == 2u ? "SYNC MASTER: SENDS MIDI CLOCK" : set.sync_int ? "SYNC INTERNAL" : "SYNC AUTO: A MIDI CLOCK LEADS");
             dirty_page = 1;
         }
         {

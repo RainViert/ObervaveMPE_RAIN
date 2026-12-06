@@ -1,0 +1,8 @@
+# (RAIN 62) GLOBAL + SELECT pressed twice = SYNC MASTER: MIDI clock out (24 a quarter), PLAY = START, PLAY again = STOP
+3000 btn 7
+3300 btn 3
+3500 btn 3
+3700 shot
+4000 btn 12
+6000 btn 12
+7000 end
