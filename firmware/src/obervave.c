@@ -2318,7 +2318,7 @@ static void draw_seq_knobs(void)
 /* the keys and MIDI in: read by the main loop, and while the screen is drawn (app_idle, notes only), so the notes
  * of a chord or among a stream of CCs are not held up by a redraw (a knob page is ~30 ms on the SPI alone) */
 static uint32_t dirty_hdr = 1, dirty_page = 1, dirty_tags = 1, dirty_steps = 1;
-static uint32_t keys_prev, clk_n, clk_t0, clk_last, ext_clk, idle_ok;
+static uint32_t keys_prev, clk_n, clk_t0, clk_last, clk_iv, ext_clk, idle_ok;   /* (RAIN 64: clk_iv the last clock gap, ms) */
 static uint8_t held_key[27], key_step[27];
 static int notes_shown(void) { return seq_shown() || rec; }   /* the only screens a note changes */
 
@@ -2492,9 +2492,25 @@ static void midi_in(uint32_t notes_only)
                                              * frames, rounded to 48 as our own (quarter_len); taken only when it moves
                                              * by more than 0.3 %: the clock's jitter must not wobble the steps */
             if (ctl_ext_lock && ext_clk++ % 24u == 0u) ctl_ext_beats++;   /* (a master's quarter: the phase lock, obv_seq.h) */
-            if (!clk_n || fm1_ms - clk_last > 250u) { clk_n = 0; clk_t0 = eng_t; }
+            {   /* (RAIN 64) a gap is a new start only when it is much longer than the last (slow tempos: seconds) */
+                uint32_t gap = fm1_ms - clk_last;
+                if (!clk_n || (gap > 250u && gap > 3u * clk_iv)) { clk_n = 0; clk_t0 = eng_t; }
+                clk_iv = gap;
+            }
             clk_last = fm1_ms;
-            if (++clk_n == 25u && !ctl_ext_quarter) {   /* (no tempo yet: one quarter's guess, so a master that starts
+            ++clk_n;
+            if (clk_n >= 4u && eng_t - clk_t0 >= FS / 2u && (eng_t - clk_t0) / (clk_n - 1u) > FS * 8u / 5u / 24u) {
+                /* (RAIN 64) below ~37 BPM (the LinnStrument goes down to 1): the tempo from at least 3 clocks and half a
+                 * second, every time (4 quarters would take minutes); up to a quarter of a minute (1 BPM) */
+                uint32_t e = eng_t - clk_t0, q = ((e * 24u + (clk_n - 1u) / 2u) / (clk_n - 1u) + 24u) / 48u * 48u, d;
+                if (q <= FS * 61u) {
+                    d = q > ctl_ext_quarter ? q - ctl_ext_quarter : ctl_ext_quarter - q;
+                    if (!ctl_ext_quarter || d * 1000u > 3u * q) ctl_ext_quarter = q;
+                }
+                clk_n = 1; clk_t0 = eng_t;
+                continue;
+            }
+            if (clk_n == 25u && !ctl_ext_quarter) {   /* (no tempo yet: one quarter's guess, so a master that starts
                                                  * its clock with PLAY leads from the second beat, not the fifth) */
                 uint32_t q = (eng_t - clk_t0 + 24u) / 48u * 48u;
                 if (q > FS / 5u && q < FS * 8u / 5u) ctl_ext_quarter = q;
@@ -3324,7 +3340,8 @@ static void app_main(void)
         smk_wheels();
 #endif
         midi_in(0);
-        if (ctl_ext_quarter && fm1_ms - clk_last > 1000u) { ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0; }   /* (the clock stopped: our own tempo) */
+        if (ctl_ext_quarter && fm1_ms - clk_last > (clk_iv > 333u ? 3u * clk_iv : 1000u)) { ctl_ext_quarter = 0; ctl_ext_lock = 0; clk_n = 0; }   /* (the clock
+                                                 * stopped: our own tempo; RAIN 64: three of a slow clock's gaps) */
 
         /* LEDs: the keys that sound, the lit buttons; in the step view the white keys are the steps (glowing: a note
          * there, bright: playing now or held) and the black keys their functions (bright: on, glowing: available) */
