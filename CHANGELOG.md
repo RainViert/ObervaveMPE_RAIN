@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain62 – 2026-12-06
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SYNC MASTER: MIDI clock out on USB. GLOBAL, SELECT pressed now steps AUTO > INTERNAL > MASTER (the title shows MST).
+  MASTER sends 24 clocks a quarter of the own tempo all the time, START with PLAY and STOP with the stop; an incoming
+  clock is ignored as with INTERNAL. A second FM-1 (through a computer or a USB-MIDI host box) on SYNC AUTO follows
+  the tempo and starts and stops with it. Only one of the two on MASTER.
+
 ## 3.5-rain61 – 2026-12-05
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

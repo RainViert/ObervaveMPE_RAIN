@@ -1000,6 +1000,11 @@ static void c1_step(uint32_t b)
 static volatile uint32_t ui_trk_peak[NPART];   /* (VIBE) each track's peak after its fader, for the mixer's meters (the UI takes it) */
 static int32_t mix_g[NPART];                    /* the level as it moves (Q12, slewed per block: no zipper) */
 
+/* (RAIN 62) SYNC MASTER: MIDI clock out, 24 a quarter of our tempo, counted here per block (the first one on the
+ * sequencer's start), sent by the main loop (clk_out, with START / STOP) */
+static volatile uint32_t ctl_clk_master, ctl_clk_made;
+static uint32_t clk_acc;
+static int seq_starting(void);
 static void engine_audio(int32_t *out, uint32_t n)
 {
     uint32_t b, v, i, p, used = 0, pipe, kicked = 0;
@@ -1009,6 +1014,12 @@ static void engine_audio(int32_t *out, uint32_t n)
         uint32_t t, s1 = 0, s2 = 0;
         for (t = 0; t < NPART; t++) { s1 |= ctl_mix_dly[t]; s2 |= ctl_mix_dly2[t]; }
         fx_has_d1 = s1 != 0 || (ctl_mm_feeds & 1u); fx_has_d2 = s2 != 0 || (ctl_mm_feeds & 2u);   /* (RAIN 12: + the matrix) */
+    }
+    if (ctl_clk_master) {                       /* (RAIN 62) */
+        uint32_t per = quarter_len() / 24u;
+        if (seq_starting()) clk_acc = per;      /* (a clock right on the start) */
+        clk_acc += n;
+        while (per && clk_acc >= per) { clk_acc -= per; ctl_clk_made++; }
     }
     pipe = (uint32_t)cpu1_on();                 /* (RAIN 17) two cores: the effects of the block before, beside this one */
     fx_lat = pipe ? HALF_FRAMES : 0u;
