@@ -3,6 +3,17 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain64 – 2026-12-06
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- An external MIDI clock is followed down to 1 BPM (the LinnStrument's lowest; was: below ~37 BPM the measurement
+  was thrown away and the tempo stayed faster). Below ~37 BPM the tempo is taken from at least 3 clocks and half a
+  second (4 quarters would take minutes), long clock gaps no longer count as a new start, and a clock counts as
+  stopped only after three of its own gaps (at 1 BPM: 7.5 s). Above ~37 BPM nothing changes.
+  At very slow tempos the first steps after a start still run at the old tempo until 3 clocks have come (2 BPM:
+  3.75 s); if the clock runs before you press start, the tempo is right from the first step.
+
 ## 3.5-rain63 – 2026-12-06
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
