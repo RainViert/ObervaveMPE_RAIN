@@ -1,0 +1,23 @@
+# (RAIN 71) PERFORM: CUTOFF +- / RESO +- (offsets), ENV AMT, RELEASE; EDIT: SUB OSC + GLIDE, VOICE + VEL>AMP, FILTER CUTOFF
+# RESO ENV AMT KEY TRK, FILTER + TYPE MORPH DRIVE VEL>FLT; LFO DELAY in ms
+3000 btn 2
+3050 btn 8
+3100 enc 2 -1
+3150 enc 2 -1
+3300 shot
+3400 btn 6
+3500 btn 6
+3600 btn 6
+3700 shot
+3800 btn 6
+3900 shot
+4000 btn 6
+4100 btn 6
+4200 shot
+4300 btn 6
+4400 shot
+4500 btn 5
+4600 enc 4 1
+4700 enc 4 1
+4800 shot
+5000 end
