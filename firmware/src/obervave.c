@@ -3098,6 +3098,14 @@ static void app_main(void)
             uint32_t gi;
             for (gi = 0; gi < 4u; gi++)
                 if (page >= GF[gi] && page < (uint32_t)GF[gi] + GN[gi]) { np = GF[gi] + (page - GF[gi] + GN[gi] - 1u) % GN[gi]; break; }
+            if (page == PG_MIXER || page == PG_PERFORM) {   /* (RAIN 72) HOME's round too: the MIXER's row before, from LEVEL
+                                                 * to PERFORM, from PERFORM to MASTER */
+                static const char *const MR[8] = {"LEVEL", "PAN", "SEND PHASER", "SEND DELAY 1", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
+                static const uint8_t PREV[8] = {0, 0, 7, 4, 1, 2, 5, 3};   /* (the inverse of HOME's NEXT) */
+                if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 6; say(MR[6]); }
+                else if (!(mix_row & 7u)) np = PG_PERFORM;
+                else { mix_row = PREV[mix_row & 7u]; say(MR[mix_row]); dirty_page = dirty_steps = 1; }
+            }
         }
         if (sel_up && page == PG_OUTPUT && !layer) { link_set(set.link + 1u); dirty_page = 1; }   /* (3.4) OUTPUT: SELECT pressed = VIBE LINK off > on > control */
         if (sel_up && page == PG_MPE2 && !layer) {   /* (RAIN 18) CHANNELS: SELECT pressed = 1 / 2 CORES */
