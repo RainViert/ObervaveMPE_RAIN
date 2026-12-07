@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain76 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Drum tracks (DRUM KIT, SOUND KIT) recording: a key held repeats on REC's quantise grid (QUANT on the TRACKS view;
+  OFF: every step) and every hit is written, like a drum machine's note repeat; let go, it stops. A drum's note is
+  never tied over steps any more, however long it is held.
+
 ## 3.5-rain75 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

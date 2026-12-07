@@ -1001,6 +1001,43 @@ static void take_check(void)                    /* the take is over: keys up and
 /* REC: a note (key, MIDI or the arp). Armed, the first note starts the loop on step 1. Recording, it lands where it was
  * heard, on top of what is there; when it is let go its length is written: a fraction of the step, or ties on, up to
  * the next note this recording started (legato) */
+/* (RAIN 76) a drum track recording: a key held repeats on REC's grid (QUANT; OFF: every step) and every hit is
+ * written, as a drum machine's note repeat */
+static uint32_t dirty_steps;                    /* (defined with the others below) */
+static uint8_t roll_vel[128];
+static uint16_t roll_last[128];
+static uint32_t roll_g8(uint32_t t)              /* the grid in steps Q8 */
+{
+    uint32_t rq = set.rec_qt[t % NTRK] % NRQ, g8 = 256u;
+    if (rq != RQ_OFF) g8 = 256u * DIV_PER_QUARTER[pat.trk[t].div % NDIV] / RQ_PER_QUARTER[rq];
+    return g8 ? g8 : 1u;
+}
+static uint32_t roll_gi(uint32_t t, uint32_t q8) { return q8 / roll_g8(t); }
+static void roll_poll(void)
+{
+    uint32_t t = seq_trk % NTRK, len = pat.trk[t].len, g8, ng, gi, n, q8;
+    if (rec != REC_ON || !ctl_seq_run || ctl_count || rec_wait || !len || live_p[t].v[P_MODE] < M_KIT) return;
+    g8 = roll_g8(t);
+    ng = (len * 256u + g8 - 1u) / g8;
+    q8 = ui_seq_pos[t] % len * 256u + (ui_seq_frac[t] > 255u ? 255u : ui_seq_frac[t]);
+    gi = q8 / g8;
+    for (n = 1; n < 128u; n++) {
+        uint32_t s8, s0;
+        step_t *st;
+        if (!rec_open[n].t || gi != (roll_last[n] + 1u) % ng) continue;
+        roll_last[n] = (uint16_t)gi;
+        s8 = gi * g8; s0 = (s8 >> 8) % len;
+        rep_poll();
+        pass_change();
+        st = seq_step(t, s0);
+        if (!st->note[0]) { step_add(st, n, roll_vel[n]); st->nudge = (uint8_t)((s8 & 255u) >> 1); }
+        else step_add(st, n, roll_vel[n]);
+        rec_on_bits[t][(s0 % SEQ_STEPS) >> 5] |= 1u << (s0 & 31u);
+        pat_edited = 1; dirty_steps = 1;
+        {   uint32_t snd = (uint32_t)clampi((int32_t)n + pat.trk[t].transp, 1, 127);   /* (heard now, as it is written) */
+            note_event_p(t, 0, snd, 0); note_event_p(t, 1, snd, roll_vel[n]); }
+    }
+}
 static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
 {
     uint32_t t = seq_trk % NTRK, len = pat.trk[t].len, s0 = 0, n, k, held, sms, nudge = 0, sounding;
@@ -1027,6 +1064,8 @@ static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
         if (!was) st->nudge = (uint8_t)nudge;   /* (a chord keeps its first note's timing) */
         rec_open[note].step = (uint16_t)s0;
         rec_open[note].t = fm1_ms + 1u;         /* (+1: 0 means none) */
+        roll_vel[note] = (uint8_t)vel;          /* (RAIN 76) a drum held: the roll goes on from here */
+        roll_last[note] = (uint16_t)roll_gi(t, s0 * 256u + nudge * 2u);
         rec_on_bits[t][(s0 % SEQ_STEPS) >> 5] |= 1u << (s0 & 31u);
         if (!rec_from_arp) ctl_live_hold[t][sounding >> 5] |= 1u << (sounding & 31u);   /* (the key owns it now) */
         pat_edited = 1;
@@ -1034,6 +1073,7 @@ static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
     }
     note = (uint32_t)clampi((int32_t)note - pat.trk[t].transp, 1, 127);
     if (!rec_open[note].t) return;
+    if (live_p[t].v[P_MODE] >= M_KIT) { rec_open[note].t = 0; return; }   /* (RAIN 76) a drum: hits, never tied on */
     held = fm1_ms + 1u - rec_open[note].t;
     s0 = rec_open[note].step;
     rec_open[note].t = 0;
@@ -3074,6 +3114,7 @@ static void app_main(void)
         int32_t e;
         clk_out();                              /* (RAIN 62) */
         kedit_store();                          /* (RAIN 73) a kit key's program edited: into the program */
+        roll_poll();                            /* (RAIN 76) */
         if (kedit_redraw) { kedit_redraw = 0; dirty_page = dirty_hdr = 1; }
         if (cpu1_bad) {                         /* (RAIN 18) the second core failed (its start crashed, it answered wrong or
                                                  * late): off for good, saved; the user may switch it on again */

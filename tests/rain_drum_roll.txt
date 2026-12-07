@@ -1,0 +1,12 @@
+# (RAIN 76) a drum track recording: C (kick) held 1 s after the first hit: it repeats on REC's grid (1/16) and every
+# hit is written; D (snare) tapped once: one hit. Then the SEQ view shows the steps
+3000 midi 0xC0 75 0
+4000 btn 11
+4200 btn 13
+4500 midi 0x90 48 110
+5500 midi 0x80 48 0
+6000 midi 0x90 50 110
+6060 midi 0x80 50 0
+6500 btn 10
+6800 shot
+7500 end
