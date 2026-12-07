@@ -3,6 +3,13 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain68 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- MATRIX SOURCE in a new order: OFF, A-ENV, F-ENV, AUX ENV, LFO, LFO 2, VELO, KEY, PRESS, SLIDE, WHEEL, RAND. Saved
+  matrices keep their sources.
+
 ## 3.5-rain67 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
