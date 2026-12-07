@@ -31,9 +31,21 @@ static void app_audio(int32_t *out, uint32_t n)
 #ifndef OBV_HOST
     uint32_t t0 = fm1_ticks();
 #endif
+#ifdef OBV_HOST
+    {   static int once; if (!once) { const char *e = getenv("OBV_VLIM"); once = 1; if (e) ctl_vlim = (uint32_t)atoi(e); } }   /* (RAIN 75) the guard, tried */
+#endif
     engine_audio(out, n);
 #ifndef OBV_HOST
     ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
+    {   /* (RAIN 75) the load guard: over 80 % of the block's time, one voice fewer at once (8 at least ... 6 if even
+         * that is too much); under 60 % for a while, one more again */
+        static uint32_t calm;
+        uint32_t budget = n * 1000000u / FS, act = 0, v;
+        for (v = 0; v < NV; v++) act += vc[v].ae.stage != E_IDLE;
+        if (ui_render_us * 100u > budget * 80u) { if (act > 6u && ctl_vlim >= act) ctl_vlim = act - 1u; calm = 0; }
+        else if (ui_render_us * 100u < budget * 60u) { if (++calm > 200u && ctl_vlim < NV) { ctl_vlim++; calm = 0; } }
+        else calm = 0;
+    }
 #endif
 }
 

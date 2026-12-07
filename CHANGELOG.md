@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain75 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- A load guard against the distortion from the 11th voice on (heavy patches with the full-rate reverb ran out of
+  time): the render time is measured every block; over 80 % of it, one voice fewer may sound at once and the oldest
+  (a released one first) fades out in a few ms; under 60 % for a while, one more again (up to 12, at least 6).
+
 ## 3.5-rain74 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
