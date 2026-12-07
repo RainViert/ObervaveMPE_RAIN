@@ -1,0 +1,19 @@
+# (RAIN 65) ENV taps: AMP ENV, FILTER ENV, AUX ENV; FX taps: REVERB, REVERB +, DELAY, DELAY +, DELAY 2, DELAY 2 +, PHASER, PHASER +
+3000 btn 4
+3200 shot
+3400 btn 4
+3600 shot
+3800 btn 4
+4000 shot
+4200 btn 2
+4400 shot
+4600 btn 2
+4800 btn 2
+5000 btn 2
+5200 btn 2
+5400 btn 2
+5600 btn 2
+5800 shot
+6000 btn 2
+6200 shot
+6500 end

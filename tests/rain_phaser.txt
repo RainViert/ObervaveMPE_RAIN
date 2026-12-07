@@ -1,0 +1,12 @@
+# (RAIN 65) the PHASER (the chorus' place): a held chord, MIX 127, RATE slow, DEPTH 100: the notches sweep. FX held + knob 4 = PHASER mix
+3000 midi 0xC0 3 0
+3100 midi 0xB0 67 30
+3110 midi 0xB0 68 100
+3120 midi 0xB0 69 127
+3500 midi 0x90 48 110
+3500 midi 0x90 55 110
+3500 midi 0x90 60 110
+9000 midi 0x80 48 0
+9000 midi 0x80 55 0
+9000 midi 0x80 60 0
+10000 end
