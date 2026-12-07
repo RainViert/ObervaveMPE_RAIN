@@ -115,6 +115,9 @@ _Static_assert(sizeof set <= SETTINGS_MAX, "the settings outgrew their sector");
 #define RAIN_PAGE(pg) ((pg) == PG_MPE || (pg) == PG_MPE2)   /* (RAIN 66: the delays' pages have their own code, DLY_PAGE) */
 #define DLY_PAGE(pg) ((pg) == PG_DELAY || (pg) == PG_DELAY2 || (pg) == PG_DLY2 || (pg) == PG_DLY2P)
 static const char *const MXS_NAME[NMXS] = {"OFF", "LFO", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2", "AUX ENV"};
+/* (RAIN 68) the SOURCE knob's order (the numbers saved stay): the envelopes amp, filter, aux, then the LFOs, then the rest */
+static const uint8_t MXS_ORD[NMXS] = {MXS_OFF, MXS_AENV, MXS_FENV, MXS_AUX, MXS_LFO, MXS_LFO2, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND};
+static uint32_t mxs_pos(uint32_t s) { uint32_t i; for (i = 0; i < NMXS; i++) if (MXS_ORD[i] == s % NMXS) return i; return 0; }
 static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW", "CUTOFF", "RESO", "LEVEL", "PAN", "O1 LVL",
                                            "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
 #define NDR 5u                                  /* (RAIN 14: + 1/16) */
@@ -1390,7 +1393,7 @@ static void draw_page(void)
             k[i].label = XL[i];
             k[i].present = 1;
             if (!i) { fmt_u(k[i].value, set.mm_slot % MM_N + 1u); k[i].v = set.mm_slot % MM_N; k[i].max = MM_N - 1u; }
-            else if (i == 1) { scat(k[i].value, MXS_NAME[m->src % NMXS]); k[i].v = m->src % NMXS; k[i].max = NMXS - 1u; }
+            else if (i == 1) { scat(k[i].value, MXS_NAME[m->src % NMXS]); k[i].v = (int32_t)mxs_pos(m->src); k[i].max = NMXS - 1u; }
             else if (i == 2) { scat(k[i].value, MXD_NAME[m->dst % NMXD]); k[i].v = m->dst % NMXD; k[i].max = NMXD - 1u; }
             else {
                 int32_t a = clampi(m->amt, -100, 100);
@@ -3379,7 +3382,7 @@ static void app_main(void)
                 int32_t s1 = e > 0 ? 1 : -1;
                 mm_slot_t *m = &set.mm[seq_trk % NTRK][set.mm_slot % MM_N];
                 if (k == 0) set.mm_slot = (uint8_t)clampi((int32_t)(set.mm_slot % MM_N) + s1, 0, MM_N - 1);
-                else if (k == 1) m->src = (uint8_t)clampi((int32_t)(m->src % NMXS) + s1, 0, NMXS - 1);
+                else if (k == 1) m->src = MXS_ORD[clampi((int32_t)mxs_pos(m->src) + s1, 0, NMXS - 1)];   /* (RAIN 68) */
                 else if (k == 2) m->dst = (uint8_t)clampi((int32_t)(m->dst % NMXD) + s1, 0, NMXD - 1);
                 else m->amt = (int8_t)clampi((int32_t)m->amt + e, -100, 100);
                 if (k) { trk_edited[seq_trk % NTRK] = 1; dirty_hdr = 1; }   /* (RAIN 10: the sound is changed, * in the header) */

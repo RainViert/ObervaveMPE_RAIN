@@ -1,0 +1,11 @@
+# (RAIN 68) MATRIX SOURCE in the order OFF, A-ENV, F-ENV, AUX ENV, LFO, LFO 2, VELO ...: LFO taps to MATRIX, SOURCE up 3 = AUX ENV
+3000 btn 5
+3100 btn 5
+3200 btn 5
+3300 btn 5
+3400 btn 5
+3500 enc 3 1
+3600 enc 3 1
+3700 enc 3 1
+3900 shot
+4200 end
