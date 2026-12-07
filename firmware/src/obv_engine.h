@@ -47,6 +47,7 @@ typedef struct {
                                                  * of the track's send (-127..127), as gains this block (Q15, 0: none) */
     uint8_t kp;                                 /* (RAIN 28) a drum kit's piece + 1 (its own sound, kpt[]), 0: the track's */
     uint16_t kg;                                /* (RAIN 61) a kit key's level, Q12 (4096 for every other note) */
+    uint8_t kill;                               /* (RAIN 75) the load guard let it go: a fast release */
     uint8_t xon, xb, xp, xs;                    /* (RAIN 37) an MPE pattern's note: which of its bend, pressure, slide it has
                                                  * had (bits 0..2), and their values (as ctl_sx) */
 } voice_t;
@@ -214,6 +215,7 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     const uint8_t *pv = g0->p->v;
     v->kp = start_kp;
     v->kg = 4096;                               /* (RAIN 61) a kit's key sets its own after */
+    v->kill = 0;
     v->part = (uint8_t)part;
     v->note = (uint8_t)note;
     v->vel = (uint8_t)vel;
@@ -249,11 +251,16 @@ static int part_grouped(uint32_t part)
  * then the oldest. A card that sounds in another sound's MONO / UNISON group is kept (a held bass or lead is never
  * cut by a chord); only if nothing else is left */
 static uint32_t nv_n = 8;                       /* (RAIN 59) the voices the allocator hands out: 12 with two cores, else 8 */
+/* (RAIN 75) the load guard: the main loop's measure of the render time sets how many voices may sound at once
+ * (ctl_vlim); at the limit a new note takes the oldest (released first) instead of a free card. The 11th voice of a
+ * heavy patch with the full-rate reverb ran out of time ("verzerrt"): now the oldest gives way first */
+static volatile uint32_t ctl_vlim = NV;
 static uint32_t voice_alloc(uint32_t part)
 {
-    uint32_t i, v, pick = 0xFFFFFFFFu, best = 0xFFFFFFFFu;
+    uint32_t i, v, pick = 0xFFFFFFFFu, best = 0xFFFFFFFFu, act = 0;
 #define KEPT(v) (vc[v].grp && vc[v].gate && vc[v].part != part)
-    for (i = 0; i < nv_n; i++) {
+    for (v = 0; v < NV; v++) act += vc[v].ae.stage != E_IDLE;
+    for (i = 0; i < nv_n && act < ctl_vlim; i++) {
         v = (rr + i) % nv_n;
         if (vc[v].ae.stage == E_IDLE && !KEPT(v)) { rr = v + 1u; return v; }
     }
@@ -788,7 +795,7 @@ static void voice_block(voice_t *v, uint32_t card)
     }
     /* envelopes */
     env_tick(&v->fe, env_t2(g->p, P_FA), env_t2(g->p, P_FD), g->sus_f, env_t2(g->p, P_FR), v->gate, vt);   /* (RAIN 70: half steps) */
-    env_tick(&v->ae, env_t2(g->p, P_AA), env_t2(g->p, P_AD), g->sus_a, env_t2(g->p, P_AR), v->gate, vt);
+    env_tick(&v->ae, env_t2(g->p, P_AA), env_t2(g->p, P_AD), g->sus_a, v->kill ? 24u : env_t2(g->p, P_AR), v->gate && !v->kill, vt);   /* (RAIN 75: let go fast) */
     {   const uint8_t *x = (const uint8_t *)ctl_aux[v->part % NPART];   /* (RAIN 65) the AUX ENV */
         env_tick(&v->xe, x[0], x[1], (int32_t)(x[2] & 127u) * (ENV_ONE / 127), x[3], v->gate, vt); }   /* (RAIN 70: A D R half steps) */
     fenv = v->fe.level >> 9;                    /* Q15 */
@@ -1204,6 +1211,19 @@ static void engine_audio(int32_t *out, uint32_t n)
         snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
     }
     ctl_dtime_mod = dtime_seen ? dtime_v : 0;   /* (RAIN 69) */
+    {   /* (RAIN 75) more sounding than the load guard allows: the oldest goes (released ones first), fast */
+        uint32_t act = 0, best = 0xFFFFFFFFu, pick = NV, rel = 0, u;
+        for (u = 0; u < NV; u++) if (vc[u].ae.stage != E_IDLE && !vc[u].kill) act++;
+        if (act > ctl_vlim) {
+            for (u = 0; u < NV; u++) {
+                uint32_t r;
+                if (vc[u].ae.stage == E_IDLE || vc[u].kill) continue;
+                r = !vc[u].gate;
+                if (r > rel || (r == rel && vc[u].seq < best)) { rel = r; best = vc[u].seq; pick = u; }
+            }
+            if (pick < NV) vc[pick].kill = 1;
+        }
+    }
     dtime_seen = 0;
     pha_process(out, snd_c, n, &live);          /* (RAIN 65) the phaser: here, at once (no block's lag: its notches need the dry) */
     if (pipe) {                                 /* (RAIN 17) the effects' returns of the block before */
