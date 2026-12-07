@@ -1,0 +1,84 @@
+# (RAIN 66) DELAY 1 + SYNC 1/4 (one click from 1/8.), MODE TAPE; DELAY 2 MIX 0: echoes 0.5 s apart, wobbling a little
+3000 midi 0xC0 64 0
+3100 btn 2
+3200 btn 2
+3300 btn 2
+3400 btn 2
+3500 enc 3 1
+3600 enc 4 1
+3700 enc 4 1
+3800 btn 2
+3900 enc 5 -1
+3920 enc 5 -1
+3940 enc 5 -1
+3960 enc 5 -1
+3980 enc 5 -1
+4000 enc 5 -1
+4020 enc 5 -1
+4040 enc 5 -1
+4060 enc 5 -1
+4080 enc 5 -1
+4100 enc 5 -1
+4120 enc 5 -1
+4140 enc 5 -1
+4160 enc 5 -1
+4180 enc 5 -1
+4200 enc 5 -1
+4220 enc 5 -1
+4240 enc 5 -1
+4260 enc 5 -1
+4280 enc 5 -1
+4300 enc 5 -1
+4320 enc 5 -1
+4340 enc 5 -1
+4360 enc 5 -1
+4380 enc 5 -1
+4400 enc 5 -1
+4420 enc 5 -1
+4440 enc 5 -1
+4460 enc 5 -1
+4480 enc 5 -1
+4500 enc 5 -1
+4520 enc 5 -1
+4540 enc 5 -1
+4560 enc 5 -1
+4580 enc 5 -1
+4600 enc 5 -1
+4620 enc 5 -1
+4640 enc 5 -1
+4660 enc 5 -1
+4680 enc 5 -1
+4700 enc 5 -1
+4720 enc 5 -1
+4740 enc 5 -1
+4760 enc 5 -1
+4780 enc 5 -1
+4800 enc 5 -1
+4820 enc 5 -1
+4840 enc 5 -1
+4860 enc 5 -1
+4880 enc 5 -1
+4900 enc 5 -1
+4920 enc 5 -1
+4940 enc 5 -1
+4960 enc 5 -1
+4980 enc 5 -1
+5000 enc 5 -1
+5020 enc 5 -1
+5040 enc 5 -1
+5060 enc 5 -1
+5080 enc 5 -1
+5100 enc 5 -1
+5120 enc 5 -1
+5140 enc 5 -1
+5160 enc 5 -1
+5180 enc 5 -1
+5200 enc 5 -1
+5220 enc 5 -1
+5240 enc 5 -1
+5260 enc 5 -1
+5280 enc 5 -1
+5400 shot
+6000 midi 0x90 60 120
+6050 midi 0x80 60 0
+10000 end

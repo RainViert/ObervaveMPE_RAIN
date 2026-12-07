@@ -112,7 +112,8 @@ _Static_assert(sizeof set <= SETTINGS_MAX, "the settings outgrew their sector");
 #define D2_MS (set.d2_ms_lo | (uint32_t)set.d2_ms_hi << 8)
 #define RAIN2_OK 0x5Bu
 #define DLY_MS (set.dly_ms_lo | (uint32_t)set.dly_ms_hi << 8)
-#define RAIN_PAGE(pg) ((pg) == PG_DELAY2 || (pg) == PG_DLY2 || (pg) == PG_DLY2P || (pg) == PG_MPE || (pg) == PG_MPE2)
+#define RAIN_PAGE(pg) ((pg) == PG_MPE || (pg) == PG_MPE2)   /* (RAIN 66: the delays' pages have their own code, DLY_PAGE) */
+#define DLY_PAGE(pg) ((pg) == PG_DELAY || (pg) == PG_DELAY2 || (pg) == PG_DLY2 || (pg) == PG_DLY2P)
 static const char *const MXS_NAME[NMXS] = {"OFF", "LFO", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2", "AUX ENV"};
 static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW", "CUTOFF", "RESO", "LEVEL", "PAN", "O1 LVL",
                                            "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
@@ -131,6 +132,30 @@ static uint32_t dly_eff_ms(uint32_t mode, uint32_t ms, uint32_t rate, uint32_t p
     uint32_t mx = (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(rate)] >> (pp ? 1 : 0);   /* (RAIN 4: the ping-pong on half the line) */
     return mode ? (ms > mx ? mx : ms < 10u ? 10u : ms) : 0u;
 }
+/* (RAIN 66) each delay's MODE: 0 MONO, 1 PINGPONG, 2 TAPE, 3 REVERSE, in d1_pp bits 4-5 (DELAY 1) and 6-7 (DELAY 2);
+ * nothing there: rain4's bit 0 (DELAY 1 ping-pong) or rain13's bit 1 (DELAY 2 reverse), as they were saved */
+static uint32_t dmode(uint32_t two)
+{
+    uint32_t m = set.d1_pp >> (two ? 6u : 4u) & 3u;
+    if (!m) m = two ? (set.d1_pp >> 1 & 1u ? 3u : 0u) : (set.d1_pp & 1u);
+    return m;
+}
+static void dmode_set(uint32_t two, uint32_t m)
+{
+    uint32_t sh = two ? 6u : 4u, lb = two ? 2u : 1u;
+    set.d1_pp = (uint8_t)((set.d1_pp & ~((3u << sh) | lb)) | (m & 3u) << sh);
+}
+static uint32_t dly_half(uint32_t two) { uint32_t m = dmode(two); return m == 1u || m == 3u; }
+static uint32_t dly_now_ms(uint32_t two)        /* (RAIN 66) the time as it sounds, TIME or SYNC */
+{
+    uint32_t rt = two ? set.d2_rate : set.dly_rate, mx = (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(rt)] >> dly_half(two);
+    uint32_t md = two ? set.d2_mode : set.dly_mode, d, qms, ms;
+    if (md) return dly_eff_ms(1, two ? D2_MS : DLY_MS, rt, dly_half(two), two);
+    d = (two ? set.d2_div : live.v[P_DLY_TIME]) % NDDIV;
+    qms = ctl_ext_quarter ? ctl_ext_quarter * 10u / 441u : 60000u / (uint32_t)clampi(set.tempo, 40, 240);
+    ms = qms * DDIV_NUM[d] / DDIV_DEN[d];
+    return ms > mx ? mx : ms;
+}
 static void aux_defaults(void)                  /* (RAIN 65) the phaser 90 without feedback; AUX ENV a pluck: A 0 D 60 S 0 R 40 */
 {
     uint32_t t;
@@ -146,12 +171,12 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
     ctl_mpe_pdst = set.mpe_pdst % NMD; ctl_mpe_pamt = set.mpe_pamt & 127u;
     ctl_mpe_sdst = set.mpe_sdst % NMD; ctl_mpe_samt = set.mpe_samt & 127u;
     ctl_dly_sh = DRATE(set.dly_rate);
-    ctl_dly_pp = set.d1_pp & 1u;
-    ctl_d2_rev = set.d1_pp >> 1 & 1u;           /* (RAIN 13) */
+    ctl_dly_pp = dmode(0);                      /* (RAIN 66) the MODEs */
+    ctl_d2_rev = dmode(1);
     ctl_rv_spring = (set.d1_pp >> 2 & 3u) % 3u;   /* (RAIN 58) SPRING; (RAIN 63) REVERSE */
-    ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, ctl_dly_pp, 0);
+    ctl_dly_ms = dly_eff_ms(set.dly_mode, DLY_MS, set.dly_rate, dly_half(0), 0);
     ctl_d2_div = set.d2_div % NDDIV; ctl_d2_fb = set.d2_fb & 127u; ctl_d2_tone = set.d2_tone & 127u; ctl_d2_mix = set.d2_mix & 127u;
-    ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, set.d1_pp >> 1 & 1u, 1);
+    ctl_d2_sh = DRATE(set.d2_rate); ctl_d2_ms = dly_eff_ms(set.d2_mode, D2_MS, set.d2_rate, dly_half(1), 1);
     {
         uint32_t t;
         for (t = 0; t < NTRK; t++) ctl_mix_dly2[t] = (uint8_t)(set.mix_dly2[t] > 127u ? 127u : set.mix_dly2[t]);
@@ -328,6 +353,15 @@ static void prog_get(uint32_t n, patch_t *p)    /* program n: the user's, else t
     n %= NPROG;
     if (psect[n / PS_N].used[n % PS_N]) *p = psect[n / PS_N].p[n % PS_N];
     else patch_from_factory(p, n < NFACT ? &FACTORY[n] : n < NFACT + NVIBE ? &FACT_VIBE[n - NFACT] : n == NFACT + NVIBE ? &FACT_KIT : n - (NFACT + NVIBE + 1u) < NDRUMS ? &FACT_DRUMS[n - (NFACT + NVIBE + 1u)] : n == NFACT + NVIBE + 1u + NDRUMS ? &FACT_SKIT : &FACT_INIT);   /* (RAIN 28/30) 71 DRUM KIT, 72-75 drums, 76 SOUND KIT */
+}
+static void fmt_sec(char *s, uint32_t ms)       /* (RAIN 66) 0.375s, 2.40s, 12.4s */
+{
+    char t[8];
+    fmt_u(s + slen(s), ms / 1000u); scat(s, ".");
+    if (ms < 1000u) { fmt_u(t, ms % 1000u + 1000u); scat(s, t + 1); }
+    else if (ms < 10000u) { fmt_u(t, (ms % 1000u) / 10u + 100u); scat(s, t + 1); }
+    else { fmt_u(t, (ms % 1000u) / 100u); scat(s, t); }
+    scat(s, "s");
 }
 
 static uint32_t prog_rev;                       /* (RAIN 30) counts the programs' saves: the kit reloads its drums */
@@ -1363,6 +1397,25 @@ static void draw_page(void)
                 scat(k[i].value, a < 0 ? "-" : a > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(a < 0 ? -a : a)); scat(k[i].value, "%");
                 k[i].v = a + 100; k[i].max = 200; k[i].bip = 1;
             }
+        } else if (DLY_PAGE(page) && !layer && !SMK_PAD_HELD) {   /* (RAIN 66) the delays: TIME (s) FEEDBACK TONE MIX;
+                                                 * + TIME/SYNC, SYNC, MODE, RATE */
+            static const char *const L1[4] = {"TIME", "FEEDBACK", "TONE", "MIX"}, *const L2[4] = {"TIMING", "SYNC", "MODE", "RATE"};
+            static const char *const MN[4] = {"MONO", "PINGPONG", "TAPE", "REVERSE"};
+            uint32_t two = page == PG_DLY2 || page == PG_DLY2P, plus = page == PG_DELAY2 || page == PG_DLY2P;
+            uint32_t rt = two ? set.d2_rate : set.dly_rate, md = two ? set.d2_mode : set.dly_mode, v = 0, mx = 127;
+            k[i].label = plus ? L2[i] : L1[i];
+            k[i].present = 1;
+            if (!plus && !i) {
+                uint32_t ms = dly_now_ms(two), top = (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(rt)] >> dly_half(two);
+                fmt_sec(k[i].value, ms); v = ms * 127u / (top ? top : 1u);
+            } else if (!plus) {
+                if (two) { v = (i == 1 ? set.d2_fb : i == 2 ? set.d2_tone : set.d2_mix) & 127u; fmt_u(k[i].value, v); }
+                else { uint32_t p2 = i == 1 ? P_DLY_FB : i == 2 ? P_DLY_TONE : P_DLY_MIX; v = live.v[p2]; mx = PDEF[p2].max; param_value(k[i].value, p2, v); }
+            } else if (!i) { v = md ? 0u : 1u; mx = 1; scat(k[i].value, md ? "TIME" : "SYNC"); }
+            else if (i == 1) { uint32_t d = (two ? set.d2_div : live.v[P_DLY_TIME]) % NDDIV, j; scat(k[i].value, DDIV_NAME[d]); mx = 10; for (j = 0; j < 11u; j++) if (DDIV_ORD[j] == d) v = j; }
+            else if (i == 2) { v = dmode(two); mx = 3; scat(k[i].value, MN[v]); }
+            else { v = DRATE(rt); mx = NDR - 1u; scat(k[i].value, DR_NAME[v]); }
+            k[i].v = (int32_t)v; k[i].max = (int32_t)mx;
         } else if (RAIN_PAGE(page) && !layer && !SMK_PAD_HELD) {   /* (RAIN) */
             static const char *const RL[5][4] = {{"RATE", "MODE", "TIME", "STEREO"}, {"MPE", "PRESS>", "PR AMT", "SLIDE>"}, {"SL AMT", "CH B", "CH C", "CH D"},
                                                  {"TIME", "FEEDBK", "TONE", "MIX"}, {"RATE", "MODE", "TIME", "DIR"}};
@@ -3330,6 +3383,27 @@ static void app_main(void)
                 else m->amt = (int8_t)clampi((int32_t)m->amt + e, -100, 100);
                 if (k) { trk_edited[seq_trk % NTRK] = 1; dirty_hdr = 1; }   /* (RAIN 10: the sound is changed, * in the header) */
                 rain_apply(); set_dirty = 1; set_t = fm1_ms; dirty_steps = 1;
+            } else if (DLY_PAGE(page) && !layer && !SMK_PAD_HELD) {   /* (RAIN 66) */
+                int32_t s1 = e > 0 ? 1 : -1;
+                uint32_t two = page == PG_DLY2 || page == PG_DLY2P, plus = page == PG_DELAY2 || page == PG_DLY2P;
+                uint8_t *rt = two ? &set.d2_rate : &set.dly_rate, *md = two ? &set.d2_mode : &set.dly_mode;
+                uint8_t *lo = two ? &set.d2_ms_lo : &set.dly_ms_lo, *hi = two ? &set.d2_ms_hi : &set.dly_ms_hi;
+                if (!plus && k == 0) {          /* the time in seconds: ~2 % a click; from SYNC it starts where SYNC was */
+                    int32_t ms = (int32_t)dly_now_ms(two), st = ms / 50;
+                    *md = 1;
+                    ms = clampi(ms + e * (st < 1 ? 1 : st), 10, (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(*rt)] >> dly_half(two));
+                    *lo = (uint8_t)ms; *hi = (uint8_t)(ms >> 8);
+                } else if (!plus) {
+                    if (two) { uint8_t *v = k == 1 ? &set.d2_fb : k == 2 ? &set.d2_tone : &set.d2_mix; *v = (uint8_t)clampi((int32_t)(*v & 127u) + e, 0, 127); }
+                    else { uint32_t p2 = k == 1 ? P_DLY_FB : k == 2 ? P_DLY_TONE : P_DLY_MIX; set_param(p2, (int32_t)live.v[p2] + e); }
+                } else if (k == 0) *md = s1 > 0 ? 0u : 1u;   /* (right: SYNC, left: TIME) */
+                else if (k == 1) {              /* SYNC: the next note value; SYNC on */
+                    uint32_t d = ddiv_step((two ? set.d2_div : live.v[P_DLY_TIME]) % NDDIV, s1);
+                    if (two) set.d2_div = (uint8_t)d; else set_param(P_DLY_TIME, (int32_t)d);
+                    *md = 0;
+                } else if (k == 2) dmode_set(two, (uint32_t)clampi((int32_t)dmode(two) + s1, 0, 3));
+                else *rt = (uint8_t)clampi((int32_t)DRATE(*rt) + s1, 0, NDR - 1);
+                rain_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (RAIN_PAGE(page) && !layer && !SMK_PAD_HELD) {   /* (RAIN) */
                 int32_t s1 = e > 0 ? 1 : -1;
                 if (page == PG_DELAY2 || page == PG_DLY2P) {

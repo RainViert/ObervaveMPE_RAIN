@@ -3,6 +3,18 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain66 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The delays' pages, the same for both (DELAY 1, DELAY 2):
+  - DELAY 1 / DELAY 2: TIME in seconds (turned, it is free time; from SYNC it starts where SYNC was), FEEDBACK, TONE, MIX.
+  - DELAY 1 + / DELAY 2 +: TIMING (TIME / SYNC), SYNC (1/32, 1/16T, 1/16, 1/8T, 1/8, 1/4T, 1/4, 1/2T, 1/2, 3/4, 1/1;
+    turned, SYNC is on), MODE (MONO, PINGPONG, TAPE, REVERSE), RATE. Saved sounds with 1/8. or 1/4. keep them.
+- Every MODE on both delays (was: ping-pong only on DELAY 1, reverse only on DELAY 2). TAPE: the read head wanders
+  (wow ~0.6 Hz, flutter ~6 Hz) and the repeats saturate sooner.
+- Fixed: a delay time turned across 0.74 s (DELAY 1's line is longer since rain56) could slew the long way round.
+
 ## 3.5-rain65 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
