@@ -633,6 +633,13 @@ static void engine_events(void)
 }
 
 /* ---- envelopes: analog RC curves per block (CTL frames), level Q24 */
+static inline int32_t env_k(const uint32_t *t, uint32_t i2)   /* (RAIN 70) a half step: between two */
+{
+    uint32_t i = i2 >> 1;
+    if (i >= 127u) return (int32_t)t[127];
+    return (i2 & 1u) ? (int32_t)((t[i] + t[i + 1u]) >> 1) : (int32_t)t[i];
+}
+/* a, d, r: half steps (0..255, RAIN 70) */
 static inline void env_tick(env_t *e, uint32_t a, uint32_t d, int32_t sus, uint32_t r, int32_t gate, int32_t vint)
 {
     int32_t k, target;
@@ -640,14 +647,14 @@ static inline void env_tick(env_t *e, uint32_t a, uint32_t d, int32_t sus, uint3
     if (!gate && e->stage && e->stage < E_REL) e->stage = E_REL;
     switch (e->stage) {
     case E_ATT:
-        k = (int32_t)ENV_K_ATT[a];
+        k = env_k(ENV_K_ATT, a);
         k += (int32_t)(((int64_t)k * vint) >> 7);
         target = ENV_ONE + (ENV_ONE * 3 >> 3);  /* aims at 1.3, stops at 1.0 */
         e->level += (int32_t)(((int64_t)(target - e->level) * k) >> 24);
         if (e->level >= ENV_ONE) { e->level = ENV_ONE; e->stage = E_DEC; }
         break;
     case E_DEC:
-        k = (int32_t)ENV_K_DEC[d];
+        k = env_k(ENV_K_DEC, d);
         k += (int32_t)(((int64_t)k * vint) >> 7);
         e->level += (int32_t)(((int64_t)(sus - e->level) * k) >> 24) - 16;
         if (e->level <= sus + 64) { e->level = sus; e->stage = E_SUS; }
@@ -656,7 +663,7 @@ static inline void env_tick(env_t *e, uint32_t a, uint32_t d, int32_t sus, uint3
         e->level = sus;                         /* the knob moves it */
         break;
     case E_REL:
-        k = (int32_t)ENV_K_DEC[r];
+        k = env_k(ENV_K_DEC, r);
         k += (int32_t)(((int64_t)k * vint) >> 7);
         e->level += (int32_t)(((int64_t)(0 - e->level) * k) >> 24) - 32;
         if (e->level < LEVEL_FLOOR) { e->level = 0; e->stage = E_IDLE; }
@@ -709,7 +716,7 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     const uint8_t *pv = g->p->v;
     int32_t d;
     g->fenv_amt = (int32_t)pv[P_FENV_AMT] - 64;
-    g->keytrk = pv[P_KEYTRK];
+    g->keytrk = keytrk_of(g->p);                /* (RAIN 70) bipolar */
     g->velflt = pv[P_VEL_FLT];
     d = pv[P_LFO_PITCH]; g->lfo_pd = (d * d) >> 7;
     d = pv[P_LFO_FLT]; g->lfo_fd = (d * d) >> 7;
@@ -776,10 +783,10 @@ static void voice_block(voice_t *v, uint32_t card)
         }
     }
     /* envelopes */
-    env_tick(&v->fe, pv[P_FA], pv[P_FD], g->sus_f, pv[P_FR], v->gate, vt);
-    env_tick(&v->ae, pv[P_AA], pv[P_AD], g->sus_a, pv[P_AR], v->gate, vt);
+    env_tick(&v->fe, env_t2(g->p, P_FA), env_t2(g->p, P_FD), g->sus_f, env_t2(g->p, P_FR), v->gate, vt);   /* (RAIN 70: half steps) */
+    env_tick(&v->ae, env_t2(g->p, P_AA), env_t2(g->p, P_AD), g->sus_a, env_t2(g->p, P_AR), v->gate, vt);
     {   const uint8_t *x = (const uint8_t *)ctl_aux[v->part % NPART];   /* (RAIN 65) the AUX ENV */
-        env_tick(&v->xe, x[0] & 127u, x[1] & 127u, (int32_t)(x[2] & 127u) * (ENV_ONE / 127), x[3] & 127u, v->gate, vt); }
+        env_tick(&v->xe, x[0], x[1], (int32_t)(x[2] & 127u) * (ENV_ONE / 127), x[3], v->gate, vt); }   /* (RAIN 70: A D R half steps) */
     fenv = v->fe.level >> 9;                    /* Q15 */
     /* the LFO as this voice sees it */
     ph = g->lfo_ph;
