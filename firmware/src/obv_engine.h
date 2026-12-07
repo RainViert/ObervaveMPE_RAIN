@@ -101,6 +101,7 @@ enum { MD_OFF, MD_AMP, MD_CUT, MD_VIB, MD_PWM, NMD };
 enum { MXS_OFF, MXS_LFO, MXS_FENV, MXS_AENV, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND, MXS_LFO2, MXS_AUX, MXS_CC74, NMXS };   /* (RAIN 69: + CC 74) */   /* (RAIN 65: + AUX ENV) */   /* (RAIN 52: + LFO 2, last: saved slots keep their numbers) */
 enum { MXD_OFF, MXD_PITCH, MXD_O1, MXD_O2, MXD_PW, MXD_CUT, MXD_RESO, MXD_AMP, MXD_PAN, MXD_O1LVL, MXD_O2LVL, MXD_NOISE,
        MXD_XMOD, MXD_SDLY, MXD_SDLY2, MXD_SREV, MXD_PW1, MXD_PW2, MXD_DTIME, NMXD };   /* (RAIN 69: + each PW, DELAY 1's TIME) */
+static volatile int8_t ctl_pcut[NPART], ctl_pres[NPART];   /* (RAIN 71) PERFORM's CUTOFF / RESO offsets, -64..+64 */
 static volatile uint8_t ctl_cc74;               /* (RAIN 69) the last CC 74 (not an MPE member's): a MATRIX source */
 static int32_t dtime_v;
 static uint32_t dtime_seen;   /* (RAIN 12: + the sends, per voice) */
@@ -736,8 +737,10 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
         g->sub_w = SW[px_sub_wave(g->p)];
     } else g->lvls = 0;
     d = pv[P_DRIVE]; g->drive_q12 = 4096 + (d * d * 15 * 4096 / 16129);   /* 1 .. 16 into the filter's input stage */
-    g->cut_sm += ((pv[P_CUTOFF] << 8) - g->cut_sm) >> 6;   /* tau = 64 blocks = 23 ms */
-    g->reso_sm += ((pv[P_RESO] << 8) - g->reso_sm) >> 6;
+    {   int32_t pi = g >= pt && g < pt + NPART ? (int32_t)(g - pt) : -1;   /* (RAIN 71) PERFORM's offsets (a track's sound) */
+        int32_t ct = clampi((int32_t)pv[P_CUTOFF] + (pi >= 0 ? ctl_pcut[pi] : 0), 0, 127), rt = clampi((int32_t)pv[P_RESO] + (pi >= 0 ? ctl_pres[pi] : 0), 0, 127);
+        g->cut_sm += ((ct << 8) - g->cut_sm) >> 6;   /* tau = 64 blocks = 23 ms */
+        g->reso_sm += ((rt << 8) - g->reso_sm) >> 6; }
     g->reso_k = 8192 - g->reso_sm * 8400 / (127 * 256);
     g->lad_k = (8192 - g->reso_k) >> 1;         /* the ladder's feedback, Q10: 0 .. 4.1 */
     g->vint = pv[P_VINTAGE];

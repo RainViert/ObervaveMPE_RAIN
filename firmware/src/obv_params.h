@@ -46,7 +46,7 @@ enum {
 #define NFACT 64u
 
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
-       K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV };
+       K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV, K_LDLY };   /* (RAIN 71: K_LDLY the LFO's delay in ms) */
 enum { W_OFF, W_SAW, W_PLS, W_BOTH, W_SIN };   /* (RAIN 51: SINE, = OSC_SIN's bit) */
 enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM, NFTYPE };   /* SEM: LP .. notch .. HP by MORPH */
 enum { M_POLY, M_DUAL, M_UNISON, M_MONO, M_KIT, M_SKIT };   /* (RAIN 28) KIT: each key its own drum; (RAIN 30) SNDKIT: five keys, a program each */
@@ -95,7 +95,7 @@ static const pdef_t PDEF[NPARAM] = {
     [P_AR] = {"RELEASE", 127, 60, K_MS, 72},
     [P_LFO_SHAPE] = {"SHAPE", 5, L_TRI, K_LSHAPE, 0},
     [P_LFO_RATE] = {"RATE", 127, 70, K_HZ, 0},
-    [P_LFO_DELAY] = {"DELAY", 127, 0, K_NUM, 0},
+    [P_LFO_DELAY] = {"DELAY", 127, 0, K_LDLY, 0},   /* (RAIN 71: in ms) */
     [P_LFO_PHASE] = {"PHASE", 2, LP_FREE, K_LPHASE, 0},
     [P_LFO_PITCH] = {"PITCH", 127, 0, K_NUM, 0},
     [P_LFO_PWM] = {"PWM", 127, 0, K_NUM, 0},
@@ -159,13 +159,13 @@ enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_SUB, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_
        PG_LFO2, PG_LFOB, PG_MATRIX, PG_ARP, PG_REVERB, PG_REVB, PG_DELAY, PG_DELAY2, PG_DLY2, PG_DLY2P, PG_PHASER, PG_PHAB, PG_DRIVE, PG_OUTPUT, PG_MPE, PG_MPE2, PG_RECSET, PG_GLOBAL,   /* (3.3, as native 3.2) VOICE under EDIT, after OSC 2; (RAIN) DELAY +, MPE, MPE + CH */
        PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
 static const page_t PAGE[NPAGE] = {
-    [PG_PERFORM] = {"PERFORM", {P_CUTOFF, P_RESO, P_FENV_AMT, P_AR}},   /* (ALGORITHM picks the track now, as sloopDX) */
+    [PG_PERFORM] = {"PERFORM", {-1, -1, P_FENV_AMT, P_AR}},   /* (RAIN 71) CUTOFF +- and RESO +-: the track's offsets, by hand */   /* (ALGORITHM picks the track now, as sloopDX) */
     [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
     [PG_OSC2] = {"OSC 2", {P_O2_WAVE, P_O2_PW, P_O2_LVL, P_O2_SEMI}},
     [PG_SUB] = {"SUB OSC", {-1, -1, -1, -1}},   /* (RAIN 51) WAVE, OCTAVE, LEVEL: in the patch's spare bytes */
     [PG_OSCMOD] = {"OSC MOD", {P_SYNC, P_XMOD, P_ENV_O2, P_O2_FINE}},
-    [PG_FILTER] = {"FILTER", {P_RESO, P_FENV_AMT, P_KEYTRK, P_FTYPE}},
-    [PG_FILTER2] = {"FILTER +", {P_DRIVE, P_VEL_FLT, P_VEL_AMP, P_FMORPH}},
+    [PG_FILTER] = {"FILTER", {P_CUTOFF, P_RESO, P_FENV_AMT, P_KEYTRK}},   /* (RAIN 71: + CUTOFF; TYPE to FILTER +) */
+    [PG_FILTER2] = {"FILTER +", {P_FTYPE, P_FMORPH, P_DRIVE, P_VEL_FLT}},   /* (RAIN 71: VEL>AMP to VOICE) */
     [PG_FENV] = {"FILTER ENV", {P_FA, P_FD, P_FS, P_FR}},
     [PG_AENV] = {"AMP ENV", {P_AA, P_AD, P_AS, P_AR}},
     [PG_XENV] = {"AUX ENV", {-1, -1, -1, -1}},  /* (RAIN 65) a third envelope per track, for the MATRIX: the settings' */
@@ -174,7 +174,7 @@ static const page_t PAGE[NPAGE] = {
     [PG_LFO2] = {"LFO +", {P_LFO_PITCH_TO, P_LFO_PWM_TO, -1, -1}},
     [PG_LFOB] = {"LFO 2", {-1, -1, -1, -1}},   /* (RAIN 52) SHAPE, RATE, SYNC: in the patch's spare bytes; aimed by the MATRIX */
     [PG_MATRIX] = {"MATRIX", {-1, -1, -1, -1}},   /* (RAIN 9) the modulation matrix: the settings', drawn by hand */
-    [PG_VOICE] = {"VOICE", {P_MODE, P_UNI_N, P_UNI_DET, P_GLIDE}},
+    [PG_VOICE] = {"VOICE", {P_MODE, P_UNI_N, P_UNI_DET, P_VEL_AMP}},   /* (RAIN 71: VEL>AMP for GLIDE, which went to SUB OSC) */
     [PG_OUTPUT] = {"OUTPUT", {P_VINTAGE, P_SPREAD, P_BEND, P_VOLUME}},
     [PG_ARP] = {"ARP", {P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE}},
     [PG_PHASER] = {"PHASER", {P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX, -1}},   /* (RAIN 65) the chorus' three, a phaser's now */

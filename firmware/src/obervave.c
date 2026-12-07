@@ -85,6 +85,7 @@ static struct {
     int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok;  /* (RAIN 61) each kit key's level in dB (-24..+6), with the slots */
     uint8_t pha_type, pha_fb, aux[NTRK][4], aux_ok;   /* (RAIN 65) the phaser's TYPE (0 90, 1 MOOG 12) and FEEDBACK, each
                                                  * track's AUX ENV (A D S R); aux_ok = AUX_OK. With the slots */
+    int8_t pcut[NTRK], pres[NTRK]; uint8_t perf_ok;   /* (RAIN 71) PERFORM's CUTOFF / RESO offsets per track; perf_ok = PERF_OK */
 } set;
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
@@ -96,6 +97,7 @@ static struct {
 #define KLVL_OK 0x9Cu
 #define AUX_OK 0xA6u                            /* (RAIN 70: A D R in half steps; 0xA5 = rain65-69's, whole steps) */
 #define AUX_OK0 0xA5u
+#define PERF_OK 0xB1u
 static const uint16_t KLVL_Q12[31] = {258,290,325,365,410,460,516,579,649,728,817,917,1029,1154,1295,1453,1631,1830,2053,2303,2584,2900,3254,3651,4096,4596,5157,5786,6492,7284,8173};   /* (RAIN 61) -24..+6 dB */
 static char c1_text[40], c1_text2[40] = "SECOND CORE";                        /* (RAIN 22) the last failure in words, shown again on SELECT */
 static uint8_t c1_why;                          /* (RAIN 19) why the second core failed this power-on (0: it did not) */
@@ -173,6 +175,7 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
 {
     ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
     ctl_pha_type = set.pha_type & 1u; ctl_pha_fb = set.pha_fb & 127u;   /* (RAIN 65) */
+    {   uint32_t t; for (t = 0; t < NTRK && t < NPART; t++) { ctl_pcut[t] = (int8_t)clampi(set.pcut[t], -64, 64); ctl_pres[t] = (int8_t)clampi(set.pres[t], -64, 64); } }   /* (RAIN 71) */
     {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = j == 2u ? set.aux[t][j] & 127u : (set.aux[t][j] > 254u ? 254u : set.aux[t][j]); }
     ctl_mpe_range = MPE_RANGE[set.mpe % NMPE];
     ctl_mpe_pdst = set.mpe_pdst % NMD; ctl_mpe_pamt = set.mpe_pamt & 127u;
@@ -1218,6 +1221,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
         if (p == P_GLIDE) { if (!v) scat(s, "OFF"); else { fmt_u(s, GLIDE_MS[v & 127u]); scat(s, "ms"); } }
         else fmt_ms(s, TIME_MS_X10[v & 127u]);
         break;
+    case K_LDLY: if (!v) scat(s, "OFF"); else fmt_ms(s, 50000u * v * v / 16129u); break;   /* (RAIN 71) 5 s * (v/127)^2, ms x 10 */
     case K_HZ: { uint32_t h = LFO_HZ_X100[v & 127u]; fmt_u(s, h / 100u); scat(s, "."); fmt_u(t, (h / 10u) % 10u); scat(s, t); scat(s, "Hz"); } break;
     case K_PCT: fmt_u(s, (v * 100u + 63u) / 127u); scat(s, "%"); break;
     case K_CUT: { uint32_t hz = CUT_HZ[(v + 8u) % 137u]; if (hz < 10000u) { fmt_u(s, hz); scat(s, "Hz"); } else { fmt_u(s, hz / 1000u); scat(s, "."); fmt_u(t, (hz / 100u) % 10u); scat(s, t); scat(s, "k"); } } break;
@@ -1372,6 +1376,16 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
             else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
+        } else if (page == PG_PERFORM && !layer && !SMK_PAD_HELD && i < 2u) {   /* (RAIN 71) CUTOFF / RESO +-: the track's offsets
+                                                 * on top of the sound's (EDIT, FILTER) */
+            int32_t o = i ? set.pres[seq_trk % NTRK] : set.pcut[seq_trk % NTRK];
+            k[i].label = i ? "RES +-" : "CUT +-";
+            k[i].present = 1; k[i].v = o + 64; k[i].max = 128; k[i].bip = 1;
+            scat(k[i].value, o < 0 ? "-" : o > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(o < 0 ? -o : o));
+        } else if (page == PG_SUB && !layer && !SMK_PAD_HELD && i == 3u) {   /* (RAIN 71) GLIDE here (VOICE has VEL>AMP) */
+            k[i].label = PDEF[P_GLIDE].name; k[i].present = 1;
+            k[i].v = live_p[seq_trk % NTRK].v[P_GLIDE]; k[i].max = PDEF[P_GLIDE].max;
+            param_value(k[i].value, P_GLIDE, (uint32_t)k[i].v);
         } else if (page == PG_SUB && !layer && !SMK_PAD_HELD) {   /* (RAIN 51) the sub oscillator of the track's sound */
             static const char *const SL[4] = {"WAVE", "OCTAVE", "LEVEL", ""};
             static const char *const SWN[3] = {"SQUARE", "SAW", "SINE"};
@@ -2892,7 +2906,7 @@ static void app_main(void)
         {                                       /* (RAIN) the settings of an earlier RAIN (or OberVave's own): kept, the
                                                  * newer bytes from zero (their ok bytes then set the defaults below) */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-            const uint32_t SZ[15] = {sizeof set, SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
+            const uint32_t SZ[16] = {sizeof set, SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
             uint32_t z;
             for (z = 0; z < sizeof SZ / sizeof SZ[0]; z++) {   /* (RAIN 61: every size; was the first 9) */
                 set_rc = settings_load(&set, SZ[z]);
@@ -2957,6 +2971,7 @@ static void app_main(void)
         set.aux_ok = AUX_OK;
     }
     if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
+    if (set.perf_ok != PERF_OK) { memset(set.pcut, 0, sizeof set.pcut); memset(set.pres, 0, sizeof set.pres); set.perf_ok = PERF_OK; }   /* (RAIN 71) */
     if (set.rain9_ok != RAIN9_OK) { memset(set.mm, 0, sizeof set.mm); set.mm_slot = 0; set.rain9_ok = RAIN9_OK; }   /* (RAIN 9) */
     if (set.rain4_ok != RAIN4_OK) { set.d1_pp = 0; set.rain4_ok = RAIN4_OK; }   /* (RAIN 4) mono, as rain4 */
     if (set.rain3_ok != RAIN3_OK) {             /* (RAIN 3) DELAY 2: a dotted eighth, no sends yet */
@@ -3390,6 +3405,12 @@ static void app_main(void)
                 else if (k == 2) set.midi_ch = (uint8_t)clampi(set.midi_ch + e, 0, 16);
                 else { set.tune = (int8_t)clampi(set.tune + e, -50, 50); ctl_tune8 = set.tune * 256 / 100; }
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_PERFORM && !layer && !SMK_PAD_HELD && k < 2) {   /* (RAIN 71) */
+                int8_t *o = k ? &set.pres[seq_trk % NTRK] : &set.pcut[seq_trk % NTRK];
+                *o = (int8_t)clampi((int32_t)*o + e, -64, 64);
+                rain_apply(); set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_SUB && !layer && !SMK_PAD_HELD && k == 3) {   /* (RAIN 71) GLIDE */
+                set_param_in(&live_p[seq_trk % NTRK], P_GLIDE, (int32_t)live_p[seq_trk % NTRK].v[P_GLIDE] + e * 2);
             } else if (page == PG_SUB && !layer && !SMK_PAD_HELD) {   /* (RAIN 51) */
                 patch_t *sp = &live_p[seq_trk % NPART];
                 px_init(sp);

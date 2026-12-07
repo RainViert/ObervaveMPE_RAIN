@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain71 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- PERFORM: CUT +- and RES +-, the track's offsets on top of the sound's cutoff and resonance (-64 .. +64), then ENV
+  AMT and RELEASE as before. The cutoff and resonance themselves are on EDIT, FILTER.
+- EDIT pages: FILTER = CUTOFF, RESO, ENV AMT, KEY TRK; FILTER + = TYPE, MORPH, DRIVE, VEL>FLT; VOICE = MODE, VOICES,
+  DETUNE, VEL>AMP; SUB OSC = WAVE, OCTAVE, LEVEL, GLIDE.
+- LFO DELAY shown in ms (and s).
+
 ## 3.5-rain70 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
