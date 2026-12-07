@@ -1,0 +1,19 @@
+# (RAIN 74) OSC 1: WAVE PW SEMI FINE (SEMI +7, FINE +12 c); OSC 2: WAVE PW SEMI FINE; OSC MIX: O1 LVL O2 LVL NOISE; a note
+3000 btn 6
+3100 enc 4 1
+3110 enc 4 1
+3120 enc 4 1
+3130 enc 4 1
+3140 enc 4 1
+3150 enc 4 1
+3160 enc 4 1
+3300 enc 5 12
+3500 shot
+3600 btn 6
+3800 shot
+3900 btn 6
+4000 btn 6
+4200 shot
+4500 midi 0x90 60 100
+5500 midi 0x80 60 0
+6000 end
