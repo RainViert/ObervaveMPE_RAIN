@@ -1460,7 +1460,7 @@ static void draw_page(void)
         static char title[24];
         const char *t = pg->title;
         if (layer == L_EDIT) { title[0] = 0; scat(title, "EDIT "); title[5] = TRK_L[seq_trk % NTRK]; title[6] = 0; scat(title, ": ERASE"); t = title; }
-        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  PHASER" : mix_row == 3u ? "SEND  DELAY" : mix_row == 7u ? "SEND  DELAY 2" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
+        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  PHASER" : mix_row == 3u ? "SEND  DELAY 1" : mix_row == 7u ? "SEND  DELAY 2" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -3116,8 +3116,9 @@ static void app_main(void)
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
             else if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 0; }   /* again: the MIXER (VIBE's F1) */
             else if (page == PG_MIXER) {        /* there: its next row */
-                static const char *const MR[8] = {"LEVEL", "PAN", "SEND PHASER", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
-                static const uint8_t NEXT[8] = {1, 2, 3, 7, 5, 6, 0, 4};   /* (RAIN 3: DELAY 2 after DELAY) */
+                static const char *const MR[8] = {"LEVEL", "PAN", "SEND PHASER", "SEND DELAY 1", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
+                static const uint8_t NEXT[8] = {1, 4, 5, 7, 3, 6, 0, 2};   /* (RAIN 67) LEVEL PAN REVERB DELAY 1 DELAY 2 PHASER DRIVE MASTER,
+                                                 * as the FX pages (was PHASER DELAY DELAY 2 REVERB DRIVE) */
                 mix_row = NEXT[mix_row & 7u]; say(MR[mix_row]); dirty_page = dirty_steps = 1;
             }
             else np = PG_PERFORM;
