@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain74 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Each oscillator tuned on its own page: OSC 1 = WAVE, PW, SEMI (-24..+24), FINE (-100..+100 cents, new); OSC 2 =
+  WAVE, PW, SEMI, FINE (from OSC MOD). The levels on a new page OSC MIX after SUB OSC: OSC 1, OSC 2, NOISE. OSC MOD
+  keeps SYNC, X-MOD, ENV>O2.
+
 ## 3.5-rain73 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

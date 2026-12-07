@@ -164,7 +164,7 @@ typedef struct {
     uint32_t lfo2_ph, lfo2_rnd_a, lfo2_rnd_b;   /* (RAIN 52) LFO 2, a matrix source */
     int32_t lfo2_val;
     int32_t last_pitch16;                       /* where a glide starts from */
-    int32_t fenv_amt, keytrk, velflt, lfo_pd, lfo_fd, lfo_pwd, lfo_ad, wheel_q, bend8, env_o2, det_fine8;
+    int32_t fenv_amt, keytrk, velflt, lfo_pd, lfo_fd, lfo_pwd, lfo_ad, wheel_q, bend8, env_o2, det_fine8, o1_off8;   /* (RAIN 74: OSC 1's tuning, Q8) */
     int32_t lvl1, lvl2, lvln, drive_q12, reso_k, lad_k, vint, sus_f, sus_a, gain_q12, morph_q;
     int32_t lvls; uint32_t sub_sh, sub_w;      /* (RAIN 51) the sub oscillator: level, octaves down, its wave (OSC_*) */
     int32_t cut_sm, reso_sm;                    /* CUTOFF and RESO slewed (Q8), ~25 ms: a CC sweep in semitone steps glides */
@@ -727,6 +727,7 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     g->bend8 = (ctl_bend * pv[P_BEND] * 256) >> 13;
     g->env_o2 = (int32_t)pv[P_ENV_O2] - 64;
     g->det_fine8 = ((int32_t)pv[P_O2_FINE] - 64) * 2;
+    g->o1_off8 = clampi(px_o1_semi(g->p), -24, 24) * 256 + clampi(px_o1_fine(g->p), -100, 100) * 256 / 100;   /* (RAIN 74) */
     d = pv[P_O1_LVL]; g->lvl1 = (d * d) >> 7;
     d = pv[P_O2_LVL]; g->lvl2 = (d * d) >> 7;
     d = pv[P_NOISE]; g->lvln = (d * d) >> 7;
@@ -871,7 +872,7 @@ static void voice_block(voice_t *v, uint32_t card)
     p8 += (lfo * ctl_vib) >> 15;                /* the SMK-37's mod wheel: pitch only, gentle */
 #endif
     lfo_to = (lfo * g->lfo_pd * 24) >> 15;
-    p1 = p8 + (pv[P_LFO_PITCH_TO] != TO_O2 ? lfo_to : 0);
+    p1 = p8 + (pv[P_LFO_PITCH_TO] != TO_O2 ? lfo_to : 0) + g->o1_off8;
     p2 = p8 + (pv[P_LFO_PITCH_TO] != TO_O1 ? lfo_to : 0) + ((int32_t)pv[P_O2_SEMI] - 24) * 256 + g->det_fine8
        + ((fenv * g->env_o2 * 97) >> 15);
     p1 += (mx[MXD_O1] * 3) >> 5;               /* (RAIN 9) */

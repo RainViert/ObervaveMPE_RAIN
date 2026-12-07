@@ -31,6 +31,9 @@ enum {
 #define PX_L2_RATE (PX_SUB_LVL + 1u)            /* LFO 2's rate (as LFO's RATE) */
 #define PX_FLAGS (PX_SUB_LVL + 2u)              /* bit 0 sub -2 oct, 1-2 sub wave (SQUARE, SAW, SINE), 3-5 LFO 2 shape, 6 LFO 2 KEY sync */
 #define PX_FREE (PX_SUB_LVL + 3u)               /* PX_FREE .. PX_OK - 1: free for what comes */
+#define PX_O1_SEMI (PX_SUB_LVL + 3u)            /* (RAIN 74) OSC 1's tuning: semitones -24..+24 and cents -100..+100, signed
+                                                 * (0 = in tune: rain54+ sounds had 0 here) */
+#define PX_O1_FINE (PX_SUB_LVL + 4u)
 #define PX_FINE (PX_SUB_LVL + 5u)               /* (RAIN 70) bits 0-5: the envelopes' times a half step on (FA FD FR AA AD AR);
                                                  * PX_FLAGS bit 7: KEY TRK is bipolar (64 = 0) */
 #define PX_OK (PATCH_BYTES - 1u)
@@ -155,15 +158,16 @@ static uint32_t ddiv_step(uint32_t d, int32_t s)   /* (RAIN 66) the next / previ
 /* the pages: four knobs each (-1 = no knob) */
 typedef struct { const char *title; int8_t p[4]; } page_t;
 /* (RAIN 65) ENV: AMP ENV, FILTER ENV, AUX ENV; FX: REVERB, DELAY 1, DELAY 2, PHASER (was CHORUS, first) */
-enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_SUB, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_AENV, PG_FENV, PG_XENV, PG_LFO, PG_LFODEST,
+enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_SUB, PG_OSCMIX, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_AENV, PG_FENV, PG_XENV, PG_LFO, PG_LFODEST,
        PG_LFO2, PG_LFOB, PG_MATRIX, PG_ARP, PG_REVERB, PG_REVB, PG_DELAY, PG_DELAY2, PG_DLY2, PG_DLY2P, PG_PHASER, PG_PHAB, PG_DRIVE, PG_OUTPUT, PG_MPE, PG_MPE2, PG_RECSET, PG_GLOBAL,   /* (3.3, as native 3.2) VOICE under EDIT, after OSC 2; (RAIN) DELAY +, MPE, MPE + CH */
        PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {-1, -1, P_FENV_AMT, P_AR}},   /* (RAIN 71) CUTOFF +- and RESO +-: the track's offsets, by hand */   /* (ALGORITHM picks the track now, as sloopDX) */
-    [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, P_O1_LVL, P_NOISE}},
-    [PG_OSC2] = {"OSC 2", {P_O2_WAVE, P_O2_PW, P_O2_LVL, P_O2_SEMI}},
+    [PG_OSC1] = {"OSC 1", {P_O1_WAVE, P_O1_PW, -1, -1}},   /* (RAIN 74) + SEMI, FINE (the sound's spare bytes, by hand) */
+    [PG_OSC2] = {"OSC 2", {P_O2_WAVE, P_O2_PW, P_O2_SEMI, P_O2_FINE}},   /* (RAIN 74: FINE from OSC MOD, LEVEL to OSC MIX) */
+    [PG_OSCMIX] = {"OSC MIX", {P_O1_LVL, P_O2_LVL, P_NOISE, -1}},   /* (RAIN 74) */
     [PG_SUB] = {"SUB OSC", {-1, -1, -1, -1}},   /* (RAIN 51) WAVE, OCTAVE, LEVEL: in the patch's spare bytes */
-    [PG_OSCMOD] = {"OSC MOD", {P_SYNC, P_XMOD, P_ENV_O2, P_O2_FINE}},
+    [PG_OSCMOD] = {"OSC MOD", {P_SYNC, P_XMOD, P_ENV_O2, -1}},
     [PG_FILTER] = {"FILTER", {P_CUTOFF, P_RESO, P_FENV_AMT, P_KEYTRK}},   /* (RAIN 71: + CUTOFF; TYPE to FILTER +) */
     [PG_FILTER2] = {"FILTER +", {P_FTYPE, P_FMORPH, P_DRIVE, P_VEL_FLT}},   /* (RAIN 71: VEL>AMP to VOICE) */
     [PG_FENV] = {"FILTER ENV", {P_FA, P_FD, P_FS, P_FR}},
@@ -222,6 +226,8 @@ static uint32_t env_t2(const patch_t *p, uint32_t prm)
     uint32_t v = p->v[prm] & 127u;
     return v * 2u + (i >= 0 && p->v[PX_OK] == PX_MAGIC && v < 127u ? p->v[PX_FINE] >> i & 1u : 0u);
 }
+static int32_t px_o1_semi(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? (int32_t)(int8_t)p->v[PX_O1_SEMI] : 0; }   /* (RAIN 74) */
+static int32_t px_o1_fine(const patch_t *p) { return p->v[PX_OK] == PX_MAGIC ? (int32_t)(int8_t)p->v[PX_O1_FINE] : 0; }
 static int32_t keytrk_of(const patch_t *p)       /* (RAIN 70) KEY TRK -128..126 (bipolar) or 0..127 (as saved before) */
 {
     return p->v[PX_OK] == PX_MAGIC && (p->v[PX_FLAGS] & 0x80u) ? ((int32_t)(p->v[P_KEYTRK] & 127u) - 64) * 2 : (int32_t)(p->v[P_KEYTRK] & 127u);

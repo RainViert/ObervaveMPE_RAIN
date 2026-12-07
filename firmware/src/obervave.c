@@ -1420,6 +1420,14 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
             else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
+        } else if (page == PG_OSC1 && !layer && !SMK_PAD_HELD && i >= 2u) {   /* (RAIN 74) OSC 1's SEMI, FINE */
+            const patch_t *sp = trk_patch();
+            int32_t o = i == 2u ? px_o1_semi(sp) : px_o1_fine(sp), a = o < 0 ? -o : o;
+            k[i].label = i == 2u ? "SEMI" : "FINE";
+            k[i].present = 1; k[i].bip = 1;
+            k[i].max = i == 2u ? 48 : 200; k[i].v = o + (i == 2u ? 24 : 100);
+            scat(k[i].value, o < 0 ? "-" : o > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)a);
+            if (i == 3u) scat(k[i].value, "c");
         } else if (page == PG_PERFORM && !layer && !SMK_PAD_HELD && i < 2u) {   /* (RAIN 71) CUTOFF / RESO +-: the track's offsets
                                                  * on top of the sound's (EDIT, FILTER) */
             int32_t o = i ? set.pres[seq_trk % NTRK] : set.pcut[seq_trk % NTRK];
@@ -1538,7 +1546,7 @@ static void draw_page(void)
         } else if (seq_shown()) {
             seq_knob(&k[i], i);
         } else if (p >= 0) {
-            k[i].label = PDEF[p].name;
+            k[i].label = page == PG_OSCMIX && i < 2u ? (i ? "OSC 2" : "OSC 1") : PDEF[p].name;   /* (RAIN 74) */
             k[i].v = ed_patch((uint32_t)p)->v[p];
             k[i].max = PDEF[p].max;
             k[i].bip = PDEF[p].kind == K_BIP || PDEF[p].kind == K_SEMI || PDEF[p].kind == K_MORPH;
@@ -3141,7 +3149,7 @@ static void app_main(void)
         }
         if (sel_up && !layer) {                 /* (RAIN 70) SELECT pressed: one page back in its button's round (EDIT, ENV,
                                                  * LFO, FX); GLOBAL, OUTPUT, CHANNELS keep their own */
-            static const uint8_t GF[4] = {PG_OSC1, PG_AENV, PG_LFO, PG_REVERB}, GN[4] = {7, 3, 5, 9};
+            static const uint8_t GF[4] = {PG_OSC1, PG_AENV, PG_LFO, PG_REVERB}, GN[4] = {8, 3, 5, 9};   /* (RAIN 74: + OSC MIX) */
             uint32_t gi;
             for (gi = 0; gi < 4u; gi++)
                 if (page >= GF[gi] && page < (uint32_t)GF[gi] + GN[gi]) { np = GF[gi] + (page - GF[gi] + GN[gi] - 1u) % GN[gi]; break; }
@@ -3190,7 +3198,7 @@ static void app_main(void)
                             say(HINT[seq_view]);
                             entry_reset();
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
-                        else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 7);   /* (RAIN 51: + SUB OSC) */
+                        else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 8);   /* (RAIN 51: + SUB OSC) */
                         else if (LL[k] == L_FX) np = cycle_page(PG_REVERB, 9);   /* (RAIN 65: REVERB first, PHASER last) */   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
                         else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_MPE2 ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
@@ -3460,6 +3468,12 @@ static void app_main(void)
                 else if (k == 2) set.midi_ch = (uint8_t)clampi(set.midi_ch + e, 0, 16);
                 else { set.tune = (int8_t)clampi(set.tune + e, -50, 50); ctl_tune8 = set.tune * 256 / 100; }
                 set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_OSC1 && !layer && !SMK_PAD_HELD && k >= 2) {   /* (RAIN 74) */
+                patch_t *sp = trk_patch();
+                px_init(sp);
+                if (k == 2) sp->v[PX_O1_SEMI] = (uint8_t)(int8_t)clampi(px_o1_semi(sp) + (e > 0 ? 1 : -1), -24, 24);
+                else sp->v[PX_O1_FINE] = (uint8_t)(int8_t)clampi(px_o1_fine(sp) + e, -100, 100);
+                kedit_touch(sp);
             } else if (page == PG_PERFORM && !layer && !SMK_PAD_HELD && k < 2) {   /* (RAIN 71) */
                 int8_t *o = k ? &set.pres[seq_trk % NTRK] : &set.pcut[seq_trk % NTRK];
                 *o = (int8_t)clampi((int32_t)*o + e, -64, 64);
