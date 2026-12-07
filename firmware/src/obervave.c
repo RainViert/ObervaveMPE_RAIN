@@ -83,6 +83,8 @@ static struct {
     uint8_t rec_own, rown_ok;                   /* (RAIN 40) MIDI IN while REC: 0 ALL CH (any channel to the track recording), 1 OWN CH */
     uint8_t mpe_lo, mpe_hi, mpech_ok;           /* (RAIN 53) MPE's member channels, lo..hi (1..16): 2..16 at first */
     int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok;  /* (RAIN 61) each kit key's level in dB (-24..+6), with the slots */
+    uint8_t pha_type, pha_fb, aux[NTRK][4], aux_ok;   /* (RAIN 65) the phaser's TYPE (0 90, 1 MOOG 12) and FEEDBACK, each
+                                                 * track's AUX ENV (A D S R); aux_ok = AUX_OK. With the slots */
 } set;
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
@@ -92,6 +94,7 @@ static struct {
 #define ROWN_OK 0x7Fu
 #define MPECH_OK 0x8Du
 #define KLVL_OK 0x9Cu
+#define AUX_OK 0xA5u
 static const uint16_t KLVL_Q12[31] = {258,290,325,365,410,460,516,579,649,728,817,917,1029,1154,1295,1453,1631,1830,2053,2303,2584,2900,3254,3651,4096,4596,5157,5786,6492,7284,8173};   /* (RAIN 61) -24..+6 dB */
 static char c1_text[40], c1_text2[40] = "SECOND CORE";                        /* (RAIN 22) the last failure in words, shown again on SELECT */
 static uint8_t c1_why;                          /* (RAIN 19) why the second core failed this power-on (0: it did not) */
@@ -110,7 +113,7 @@ _Static_assert(sizeof set <= SETTINGS_MAX, "the settings outgrew their sector");
 #define RAIN2_OK 0x5Bu
 #define DLY_MS (set.dly_ms_lo | (uint32_t)set.dly_ms_hi << 8)
 #define RAIN_PAGE(pg) ((pg) == PG_DELAY2 || (pg) == PG_DLY2 || (pg) == PG_DLY2P || (pg) == PG_MPE || (pg) == PG_MPE2)
-static const char *const MXS_NAME[NMXS] = {"OFF", "LFO", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2"};
+static const char *const MXS_NAME[NMXS] = {"OFF", "LFO", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2", "AUX ENV"};
 static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW", "CUTOFF", "RESO", "LEVEL", "PAN", "O1 LVL",
                                            "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
 #define NDR 5u                                  /* (RAIN 14: + 1/16) */
@@ -128,9 +131,17 @@ static uint32_t dly_eff_ms(uint32_t mode, uint32_t ms, uint32_t rate, uint32_t p
     uint32_t mx = (two ? DR2_MAX_MS : DR_MAX_MS)[DRATE(rate)] >> (pp ? 1 : 0);   /* (RAIN 4: the ping-pong on half the line) */
     return mode ? (ms > mx ? mx : ms < 10u ? 10u : ms) : 0u;
 }
+static void aux_defaults(void)                  /* (RAIN 65) the phaser 90 without feedback; AUX ENV a pluck: A 0 D 60 S 0 R 40 */
+{
+    uint32_t t;
+    set.pha_type = 0; set.pha_fb = 0;
+    for (t = 0; t < NTRK; t++) { set.aux[t][0] = 0; set.aux[t][1] = 60; set.aux[t][2] = 0; set.aux[t][3] = 40; }
+}
 static void rain_apply(void)                    /* (RAIN) the settings into the engine */
 {
     ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
+    ctl_pha_type = set.pha_type & 1u; ctl_pha_fb = set.pha_fb & 127u;   /* (RAIN 65) */
+    {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = set.aux[t][j] & 127u; }
     ctl_mpe_range = MPE_RANGE[set.mpe % NMPE];
     ctl_mpe_pdst = set.mpe_pdst % NMD; ctl_mpe_pamt = set.mpe_pamt & 127u;
     ctl_mpe_sdst = set.mpe_sdst % NMD; ctl_mpe_samt = set.mpe_samt & 127u;
@@ -465,9 +476,17 @@ typedef struct {
     uint8_t kit[NTRK][12], kit_ok;              /* (RAIN 31) the kits' keys with the slot; kit_ok = KIT_OK */
     int8_t kit_tune[NTRK][12]; uint8_t ktune_ok;   /* (RAIN 33) their tuning; ktune_ok = KTUNE_OK */
     int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok;  /* (RAIN 61) their levels; klvl_ok = KLVL_OK */
+    uint8_t pha_type, pha_fb, aux[NTRK][4], aux_ok;   /* (RAIN 65) the phaser, the AUX ENVs; aux_ok = AUX_OK */
 } mixset_t;
 #define MM_OK 0x6Du
 typedef struct { uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK]; mixset_t mx; } psnd_t;
+typedef struct {                                /* (RAIN 65) a slot as rain61-64 saved it: without the phaser and AUX ENV */
+    uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK];
+    struct { uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
+             uint8_t mute, solo, fx[NFXP], dv_type, dv_amt, dv_tone, dv_mix, m_vol, m_dj, m_drive, m_comp; uint8_t rn[RN_N];
+             mm_slot_t mm[NTRK][MM_N]; uint8_t mm_ok; uint8_t kit[NTRK][12], kit_ok; int8_t kit_tune[NTRK][12]; uint8_t ktune_ok;
+             int8_t kit_lvl[NTRK][12]; uint8_t klvl_ok; } mx;
+} psnd_v5_t;
 typedef struct {                                /* (RAIN 61) a slot as rain33-60 saved it: without the levels (read, never written) */
     uint32_t magic; uint8_t prog[NTRK], edited[NTRK]; patch_t p[NTRK];
     struct { uint8_t lvl[NTRK], cho[NTRK], dly[NTRK], rev[NTRK], drv[NTRK]; int8_t pan[NTRK];
@@ -499,6 +518,8 @@ typedef struct {                                /* (RAIN 5) a slot as saved befo
 static int slot_load_rn(uint32_t i, void *a, uint32_t na, psnd_t *b)   /* (RAIN 5) a slot of either size; an old one's rn[] zero */
 {
     if (!slot_load(i, a, na, b, sizeof *b)) return 0;
+    memset(b, 0, sizeof *b);
+    if (!slot_load(i, a, na, b, sizeof(psnd_v5_t))) { b->mx.aux_ok = 0; return 0; }   /* (RAIN 65) rain61-64's */
     memset(b, 0, sizeof *b);
     if (!slot_load(i, a, na, b, sizeof(psnd_v4_t))) { b->mx.klvl_ok = 0; return 0; }   /* (RAIN 61) rain33-60's: levels as they are */
     memset(b, 0, sizeof *b);
@@ -537,6 +558,7 @@ static void mx_from_set(mixset_t *m)
     memcpy(m->kit, set.kit, sizeof m->kit); m->kit_ok = KIT_OK;   /* (RAIN 31) */
     memcpy(m->kit_tune, set.kit_tune, sizeof m->kit_tune); m->ktune_ok = KTUNE_OK;   /* (RAIN 33) */
     memcpy(m->kit_lvl, set.kit_lvl, sizeof m->kit_lvl); m->klvl_ok = KLVL_OK;   /* (RAIN 61) */
+    m->pha_type = set.pha_type; m->pha_fb = set.pha_fb; memcpy(m->aux, set.aux, sizeof m->aux); m->aux_ok = AUX_OK;   /* (RAIN 65) */
 }
 static void mx_to_set(const mixset_t *m)        /* into the settings and the engine */
 {
@@ -562,6 +584,8 @@ static void mx_to_set(const mixset_t *m)        /* into the settings and the eng
     else memset(set.kit_tune, 0, sizeof set.kit_tune);
     if (m->klvl_ok == KLVL_OK) memcpy(set.kit_lvl, m->kit_lvl, sizeof set.kit_lvl);   /* (RAIN 61) */
     else memset(set.kit_lvl, 0, sizeof set.kit_lvl);
+    if (m->aux_ok == AUX_OK) { set.pha_type = m->pha_type; set.pha_fb = m->pha_fb; memcpy(set.aux, m->aux, sizeof set.aux); }   /* (RAIN 65) */
+    else aux_defaults();
     mix_apply();
     rain_apply();
 }
@@ -1220,16 +1244,21 @@ static void seq_knob(knob_view_t *k, uint32_t i)   /* the SEQ layer's knobs: the
 static void layer_knob(knob_view_t *k, uint32_t i)
 {
     static const char *const LE[4] = {"SHIFT", "LENGTH", "TRANSP", ""};
-    static const int8_t FXP[4] = {P_CHO_MIX, P_DLY_MIX, P_REV_MIX, P_DLY_TIME};
+    static const int8_t FXP[4] = {P_REV_MIX, P_DLY_MIX, -1, P_CHO_MIX};   /* (RAIN 65) REVERB DELAY 1 DELAY 2 PHASER */
+    static const char *const FXL[4] = {"REVERB", "DELAY 1", "DELAY 2", "PHASER"};
     k->present = 0;
     if (layer == L_EDIT && i < 3u) {
         k->present = 1; k->label = LE[i]; k->v = 0; k->max = 1;
         if (i == 1) { fmt_u(k->value, pat.trk[seq_trk].len); scat(k->value, " x2 1/2"); }
         else scat(k->value, i ? "+-" : "< >");
     } else if (layer == L_FX) {
-        uint32_t p2 = (uint32_t)FXP[i];
-        k->present = 1; k->label = PDEF[p2].name; k->v = live.v[p2]; k->max = PDEF[p2].max;   /* (the effects: A's) */
-        param_value(k->value, p2, live.v[p2]);
+        k->present = 1; k->label = FXL[i];
+        if (FXP[i] < 0) { k->v = set.d2_mix & 127u; k->max = 127; fmt_u(k->value, k->v); }   /* (DELAY 2: the settings') */
+        else {
+            uint32_t p2 = (uint32_t)FXP[i];
+            k->v = live.v[p2]; k->max = PDEF[p2].max;   /* (the effects: A's) */
+            param_value(k->value, p2, live.v[p2]);
+        }
     }
 }
 
@@ -1294,6 +1323,20 @@ static void draw_page(void)
             if (!i) { uint32_t w = px_l2_shape(sp); param_value(k[i].value, P_LFO_SHAPE, w); k[i].v = w; k[i].max = 5; }
             else if (i == 1u) { uint32_t r = px_l2_rate(sp); param_value(k[i].value, P_LFO_RATE, r); k[i].v = r; k[i].max = 127; }
             else if (i == 2u) { uint32_t y = px_l2_sync(sp); scat(k[i].value, y ? "KEY" : "FREE"); k[i].v = y; k[i].max = 1; }
+        } else if (page == PG_PHAB && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) the phaser's TYPE and FEEDBACK */
+            static const char *const PBL[4] = {"TYPE", "FEEDBACK", "", ""};
+            k[i].label = PBL[i];
+            k[i].present = i < 2u;
+            if (!i) { scat(k[i].value, set.pha_type & 1u ? "MOOG 12" : "90"); k[i].v = set.pha_type & 1u; k[i].max = 1; }
+            else if (i == 1u) { k[i].v = set.pha_fb & 127u; k[i].max = 127; fmt_u(k[i].value, k[i].v); }
+        } else if (page == PG_XENV && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) the track's AUX ENV, as the others' knobs */
+            static const char *const XL[4] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
+            static const uint8_t XP[4] = {P_FA, P_FD, P_FS, P_FR};
+            uint32_t t = seq_trk % NTRK;
+            k[i].label = XL[i];
+            k[i].present = 1;
+            k[i].v = set.aux[t][i] & 127u; k[i].max = 127;
+            param_value(k[i].value, XP[i], k[i].v);
         } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) the reverb's type */
             static const char *const RBL[4] = {"TYPE", "RATE", "", ""};
             k[i].label = RBL[i];
@@ -1364,7 +1407,7 @@ static void draw_page(void)
         static char title[24];
         const char *t = pg->title;
         if (layer == L_EDIT) { title[0] = 0; scat(title, "EDIT "); title[5] = TRK_L[seq_trk % NTRK]; title[6] = 0; scat(title, ": ERASE"); t = title; }
-        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  CHORUS" : mix_row == 3u ? "SEND  DELAY" : mix_row == 7u ? "SEND  DELAY 2" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
+        else if (page == PG_MIXER && !layer) t = mix_row == 0u ? "MIXER  LEVEL" : mix_row == 1u ? "MIXER  PAN" : mix_row == 2u ? "SEND  PHASER" : mix_row == 3u ? "SEND  DELAY" : mix_row == 7u ? "SEND  DELAY 2" : mix_row == 4u ? "SEND  REVERB" : mix_row == 5u ? "SEND  DRIVE" : "MASTER";
         else if (layer == L_GLO) t = "GLO: MUTE SOLO TAP";
         else if (layer == L_SAVE) t = "SAVE: DICE";
         else if (layer == L_FX) t = "FX MIX";
@@ -1438,7 +1481,7 @@ static void draw_hints(void)
     else if (layer == L_EDIT) ui_hints("KEY: ERASE THAT NOTE", "OCT-: UNDO  OCT+: REDO", C_AMBER);
     else if (layer == L_GLO) ui_hints(rec ? "1-4: RECORD A-D  5-8: MUTE" : "1-4: START/STOP A-D 5-8: MUTE", "9-12: SOLO  G5: TAP TEMPO", C_AMBER);
     else if (layer == L_SAVE) ui_hints(NM_SAVE " TAPPED: MEMORY", "+ " NM_SELBTN " PRESSED: NEW SOUND", C_AMBER);
-    else if (layer == L_FX) ui_hints("KNOBS: CHORUS DELAY REVERB", "AND THE DELAY'S TIME", C_AMBER);
+    else if (layer == L_FX) ui_hints("KNOBS: REVERB DELAY 1", "DELAY 2 PHASER", C_AMBER);
     else ui_hints(ROT[r][0], ROT[r][1], C_CREAM);
 }
 
@@ -1455,7 +1498,7 @@ static void draw_mm_list(void)                  /* (RAIN 9) the MATRIX page: the
         l[0] = 0;
         fmt_u(l, k + 1u); scat(l, " ");
         if (m->src || m->dst) {
-            static const char *const SS[NMXS] = {"OFF", "LFO", "FENV", "AENV", "VEL", "KEY", "PRES", "SLID", "WHL", "RND", "LF2"};
+            static const char *const SS[NMXS] = {"OFF", "LFO", "FENV", "AENV", "VEL", "KEY", "PRES", "SLID", "WHL", "RND", "LF2", "AUX"};
             static const char *const DS[NMXD] = {"OFF", "PTCH", "OSC1", "OSC2", "PW", "CUT", "RES", "LVL", "PAN", "O1LV", "O2LV",
                                                  "NOIS", "XMOD", "DLY", "DLY2", "REV"};
             scat(l, SS[m->src % NMXS]); scat(l, ">"); scat(l, DS[m->dst % NMXD]); scat(l, a < 0 ? "-" : "+");
@@ -2755,7 +2798,7 @@ static void app_main(void)
         {                                       /* (RAIN) the settings of an earlier RAIN (or OberVave's own): kept, the
                                                  * newer bytes from zero (their ok bytes then set the defaults below) */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-            const uint32_t SZ[14] = {sizeof set, SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
+            const uint32_t SZ[15] = {sizeof set, SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
             uint32_t z;
             for (z = 0; z < sizeof SZ / sizeof SZ[0]; z++) {   /* (RAIN 61: every size; was the first 9) */
                 set_rc = settings_load(&set, SZ[z]);
@@ -2814,6 +2857,7 @@ static void app_main(void)
     if (set.recm_ok != RECM_OK || set.rec_mode > 1u || set.mpe_rec > 1u) { set.rec_mode = set.mpe_rec = 0; set.recm_ok = RECM_OK; }   /* (RAIN 38) */
     if (set.ktune_ok != KTUNE_OK) { memset(set.kit_tune, 0, sizeof set.kit_tune); set.ktune_ok = KTUNE_OK; }   /* (RAIN 33) untuned */
     if (set.klvl_ok != KLVL_OK) { memset(set.kit_lvl, 0, sizeof set.kit_lvl); set.klvl_ok = KLVL_OK; }   /* (RAIN 61) as they are */
+    if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
     if (set.rain9_ok != RAIN9_OK) { memset(set.mm, 0, sizeof set.mm); set.mm_slot = 0; set.rain9_ok = RAIN9_OK; }   /* (RAIN 9) */
     if (set.rain4_ok != RAIN4_OK) { set.d1_pp = 0; set.rain4_ok = RAIN4_OK; }   /* (RAIN 4) mono, as rain4 */
     if (set.rain3_ok != RAIN3_OK) {             /* (RAIN 3) DELAY 2: a dotted eighth, no sends yet */
@@ -2971,7 +3015,7 @@ static void app_main(void)
                             entry_reset();
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 7);   /* (RAIN 51: + SUB OSC) */
-                        else if (LL[k] == L_FX) np = cycle_page(PG_CHORUS, 8);   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
+                        else if (LL[k] == L_FX) np = cycle_page(PG_REVERB, 9);   /* (RAIN 65: REVERB first, PHASER last) */   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
                         else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_MPE2 ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
@@ -3019,7 +3063,7 @@ static void app_main(void)
             else if (layer_lock) { layer = L_NONE; layer_lock = 0; dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu; }
             else if (page == PG_PERFORM) { np = PG_MIXER; mix_row = 0; }   /* again: the MIXER (VIBE's F1) */
             else if (page == PG_MIXER) {        /* there: its next row */
-                static const char *const MR[8] = {"LEVEL", "PAN", "SEND CHORUS", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
+                static const char *const MR[8] = {"LEVEL", "PAN", "SEND PHASER", "SEND DELAY", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
                 static const uint8_t NEXT[8] = {1, 2, 3, 7, 5, 6, 0, 4};   /* (RAIN 3: DELAY 2 after DELAY) */
                 mix_row = NEXT[mix_row & 7u]; say(MR[mix_row]); dirty_page = dirty_steps = 1;
             }
@@ -3029,7 +3073,7 @@ static void app_main(void)
             layer = L_NONE; layer_lock = 0; b &= ~((1u << BTN_ENV) | (1u << BTN_LFO) | (1u << BTN_ARP));
             dirty_page = dirty_steps = dirty_tags = 1; leds_q = 0xFFFFFFFFu;
         }
-        if (b & (1u << BTN_ENV)) np = cycle_page(PG_FENV, 2);
+        if (b & (1u << BTN_ENV)) np = cycle_page(PG_AENV, 3);   /* (RAIN 65) AMP, FILTER, AUX */
         if (b & (1u << BTN_LFO)) np = cycle_page(PG_LFO, 5);   /* (RAIN 9: + MATRIX; 52: + LFO 2) */
         if (b & (1u << BTN_ARP)) {
             if (page == PG_ARP) { hold ^= 1u << (seq_trk % NTRK); ctl_hold = hold; dirty_tags = 1; }   /* on its page: the panel's sound's HOLD */
@@ -3257,6 +3301,15 @@ static void app_main(void)
                     else if (k == 2) sy = e > 0 ? 1u : 0u;
                     px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), ra, sh, sy); }
                 trk_edited[seq_trk % NTRK] = 1;
+            } else if (page == PG_PHAB && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) */
+                if (k == 0) set.pha_type = e > 0 ? 1u : 0u;
+                else if (k == 1) set.pha_fb = (uint8_t)clampi((int32_t)(set.pha_fb & 127u) + e, 0, 127);
+                rain_apply(); set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_XENV && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) */
+                uint8_t *x = &set.aux[seq_trk % NTRK][k & 3];
+                *x = (uint8_t)clampi((int32_t)(*x & 127u) + e, 0, 127);
+                trk_edited[seq_trk % NTRK] = 1;
+                rain_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) */
                 if (k == 0) {                   /* (RAIN 63) PLATE SPRING REVERSE: bits 2-3 */
                     int32_t t = clampi((int32_t)((set.d1_pp >> 2 & 3u) % 3u) + (e > 0 ? 1 : -1), 0, 2);
@@ -3315,9 +3368,10 @@ static void app_main(void)
                 edit_turn(k, e);
                 dirty_steps = 1;
             } else if (layer == L_FX) {
-                static const int8_t FXP[4] = {P_CHO_MIX, P_DLY_MIX, P_REV_MIX, P_DLY_TIME};
+                static const int8_t FXP[4] = {P_REV_MIX, P_DLY_MIX, -1, P_CHO_MIX};   /* (RAIN 65) */
                 layer_used = 1;
-                set_param((uint32_t)FXP[k], (int32_t)live.v[FXP[k]] + (FXP[k] == P_DLY_TIME ? (e > 0 ? 1 : -1) : e * 2));
+                if (FXP[k] < 0) { set.d2_mix = (uint8_t)clampi((int32_t)(set.d2_mix & 127u) + e * 2, 0, 127); rain_apply(); set_dirty = 1; set_t = fm1_ms; }
+                else set_param((uint32_t)FXP[k], (int32_t)live.v[FXP[k]] + e * 2);
                 dirty_tags = 1;
             } else if (layer == L_GLO || layer == L_SAVE) {
                 ;
@@ -3402,9 +3456,9 @@ static void app_main(void)
         fm1_led_key(BTN_SEQ, seq_shown());
         fm1_led_key(BTN_HOME, page == PG_PERFORM);
         fm1_led_key(BTN_EDIT, page >= PG_OSC1 && page <= PG_FILTER2);
-        fm1_led_key(BTN_ENV, page == PG_FENV || page == PG_AENV);
+        fm1_led_key(BTN_ENV, page >= PG_AENV && page <= PG_XENV);
         fm1_led_key(BTN_LFO, page >= PG_LFO && page <= PG_MATRIX);
-        fm1_led_key(BTN_FX, page >= PG_CHORUS && page <= PG_DRIVE);
+        fm1_led_key(BTN_FX, page >= PG_REVERB && page <= PG_DRIVE);
         fm1_led_key(BTN_GLO, page >= PG_OUTPUT && page <= PG_GLOBAL && page != PG_RECSET);
         fm1_led_key(BTN_SAVE, (is_seq_page(page) && seq_view == SV_SLOTS) || pend_slot);
 #if BOARD_SMK37

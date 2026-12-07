@@ -21,7 +21,7 @@ typedef struct { uint32_t stage; int32_t level; } env_t;   /* level Q24 */
 typedef struct {
     osc_t o1, o2, os;   /* (RAIN 51: os the sub oscillator) */
     uint32_t noise;
-    env_t fe, ae;
+    env_t fe, ae, xe;                           /* (RAIN 65) xe: the AUX ENV */
     svf_state_t f1;
     svf_coef_t c1;
     lad_state_t lad;                            /* the 24 dB ladder */
@@ -98,11 +98,12 @@ enum { MD_OFF, MD_AMP, MD_CUT, MD_VIB, MD_PWM, NMD };
 /* (RAIN 9) the modulation matrix, as the Oberheim Matrix-6/12: per track MM_N slots, each a source to a destination by an
  * amount -100..100 %. Worked per voice per control block (16 samples); a track with no slot in use costs nothing */
 #define MM_N 8u
-enum { MXS_OFF, MXS_LFO, MXS_FENV, MXS_AENV, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND, MXS_LFO2, NMXS };   /* (RAIN 52: + LFO 2, last: saved slots keep their numbers) */
+enum { MXS_OFF, MXS_LFO, MXS_FENV, MXS_AENV, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND, MXS_LFO2, MXS_AUX, NMXS };   /* (RAIN 65: + AUX ENV) */   /* (RAIN 52: + LFO 2, last: saved slots keep their numbers) */
 enum { MXD_OFF, MXD_PITCH, MXD_O1, MXD_O2, MXD_PW, MXD_CUT, MXD_RESO, MXD_AMP, MXD_PAN, MXD_O1LVL, MXD_O2LVL, MXD_NOISE,
        MXD_XMOD, MXD_SDLY, MXD_SDLY2, MXD_SREV, NMXD };   /* (RAIN 12: + the sends, per voice) */
 typedef struct { uint8_t src, dst; int8_t amt; } mm_slot_t;
 static mm_slot_t ctl_mm[NPART][MM_N];           /* (main loop writes, ISR reads) */
+static volatile uint8_t ctl_aux[NPART][4];      /* (RAIN 65) each track's AUX ENV: A D S R (0..127) */
 static volatile uint8_t ctl_mm_used[NPART];     /* a slot of the track is in use */
 static volatile uint8_t ctl_mm_feeds;           /* (RAIN 12) bit 0: a slot sends into DELAY, 1: DELAY 2, 2: REVERB */
 static volatile uint8_t ctl_sx[NPART][3];     /* (RAIN 36) the sequencer's expression per track, from its lanes: bend (128 the
@@ -219,6 +220,7 @@ static void voice_start(voice_t *v, uint32_t part, uint32_t note, uint32_t vel, 
     v->pitch16 = pv[P_GLIDE] ? g0->last_pitch16 : v->target16;
     v->fe.stage = E_ATT;
     v->ae.stage = E_ATT;
+    v->xe.stage = E_ATT;
     v->lfo_blk = 0;
     v->lfo_fade = pv[P_LFO_DELAY] ? 0 : 32767;
     v->mch = (uint8_t)ev_ch;                    /* (RAIN) MPE: from its channel's values, no sweep from 0 */
@@ -773,6 +775,8 @@ static void voice_block(voice_t *v, uint32_t card)
     /* envelopes */
     env_tick(&v->fe, pv[P_FA], pv[P_FD], g->sus_f, pv[P_FR], v->gate, vt);
     env_tick(&v->ae, pv[P_AA], pv[P_AD], g->sus_a, pv[P_AR], v->gate, vt);
+    {   const uint8_t *x = (const uint8_t *)ctl_aux[v->part % NPART];   /* (RAIN 65) the AUX ENV */
+        env_tick(&v->xe, x[0] & 127u, x[1] & 127u, (int32_t)(x[2] & 127u) * (ENV_ONE / 127), x[3] & 127u, v->gate, vt); }
     fenv = v->fe.level >> 9;                    /* Q15 */
     /* the LFO as this voice sees it */
     ph = g->lfo_ph;
@@ -834,6 +838,7 @@ static void voice_block(voice_t *v, uint32_t card)
                 switch (m->src) {
                 case MXS_LFO: val = lfo; break;
                 case MXS_LFO2: val = vpart(v)->lfo2_val; break;   /* (RAIN 52) */
+                case MXS_AUX: val = v->xe.level >> 9; break;   /* (RAIN 65) */
                 case MXS_FENV: val = fenv; break;
                 case MXS_AENV: val = v->ae.level >> 9; break;
                 case MXS_VEL: val = (int32_t)v->vel * 258; break;
@@ -1182,6 +1187,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         snd_r[i] = sat16((clampi(snd_r[i], -262144, 262143) >> 2) * vol_q12 >> 10);
         snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
     }
+    pha_process(out, snd_c, n, &live);          /* (RAIN 65) the phaser: here, at once (no block's lag: its notches need the dry) */
     if (pipe) {                                 /* (RAIN 17) the effects' returns of the block before */
         if (fxq_ready) {                        /* (RAIN 59) core 1 did them step by step; a longer block before: the rest */
             if (fxq_n > n && fxq_n <= HALF_FRAMES) {

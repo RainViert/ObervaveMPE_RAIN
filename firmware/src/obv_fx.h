@@ -230,6 +230,54 @@ static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t m
     if (d->mix && fed) d->active = 12u * FS; else if (d->active > HALF_FRAMES) d->active -= HALF_FRAMES; else d->active = 0;
 }
 
+/* (RAIN 65) the PHASER, in place of the chorus (on its send, its RATE DEPTH MIX): a chain of first-order allpasses
+ * swept together by a triangle, added to the dry so their phase makes notches. TYPE 90: four stages (two notches),
+ * as the small orange pedal of the 70s (the "Stranglehold" bass), a gentle sweep ~200 Hz .. 2 kHz, a touch of
+ * feedback; MOOG 12: twelve stages (six notches), lower and wider, FEEDBACK up to its resonance. Right sweeps a
+ * quarter turn behind left (width). It runs on core 0 in its own block: no lag, or the notches would be a comb */
+#define PHA_ST 12u
+static volatile uint32_t ctl_pha_type, ctl_pha_fb;   /* (main loop) 0 90, 1 MOOG 12; feedback 0..127 */
+static uint32_t pha_ph;
+static int32_t pha_x[2][PHA_ST], pha_y[2][PHA_ST], pha_last[2];
+static int32_t pha_coef(int32_t semi8)          /* the allpass' a (Q15) at a pitch, Q8 semitones */
+{
+    int32_t i, g;
+    semi8 = clampi(semi8, 0, 135 << 8);
+    i = semi8 >> 8;
+    g = SVF_G[i] + (((SVF_G[i + 1] - SVF_G[i]) * (semi8 & 255)) >> 8);   /* Q12 tan(pi f / fs) */
+    return (int32_t)((((int64_t)(g - 4096)) << 15) / (g + 4096));
+}
+static void pha_process(int32_t *out, const int32_t *in, uint32_t n, const patch_t *p)
+{
+    uint32_t i, s, c, d = p->v[P_CHO_RATE], ns = ctl_pha_type ? PHA_ST : 4u;
+    int32_t mix = p->v[P_CHO_MIX], dep = p->v[P_CHO_DEPTH], base = ctl_pha_type ? 50 << 8 : 55 << 8;
+    int32_t fb = ctl_pha_type ? (int32_t)ctl_pha_fb * 220 : (int32_t)ctl_pha_fb * 110 + 3000;   /* Q15 */
+    uint32_t inc = (uint32_t)(5 + ((d * d * 800) >> 14)) * 974u;   /* 0.05 .. 8 Hz */
+    int32_t span = (ctl_pha_type ? 60 : 40) * dep * 2;   /* Q8 semitones over the sweep: 90 up to ~3.3 octaves, MOOG ~5 */
+    if (!mix) { if (pha_last[0] | pha_last[1]) { memset(pha_x, 0, sizeof pha_x); memset(pha_y, 0, sizeof pha_y); pha_last[0] = pha_last[1] = 0; } return; }
+    for (i = 0; i < n; i += CTL) {
+        int32_t a[2];
+        uint32_t e = i + CTL > n ? n : i + CTL, k;
+        for (c = 0; c < 2u; c++) {
+            uint32_t ph = pha_ph + (c ? 0x40000000u : 0u);
+            int32_t tri = (int32_t)(ph >> 16); tri = tri < 32768 ? tri : 65535 - tri;   /* 0 .. 32767 */
+            a[c] = pha_coef(base + (int32_t)(((int64_t)tri * span) >> 15));
+        }
+        pha_ph += inc * (e - i);
+        for (k = i; k < e; k++)
+            for (c = 0; c < 2u; c++) {
+                int32_t x = in[k] + (int32_t)(((int64_t)pha_last[c] * fb) >> 15), y = 0;
+                for (s = 0; s < ns; s++) {      /* y = a x + x1 - a y1 */
+                    y = (int32_t)(((int64_t)a[c] * (x - pha_y[c][s])) >> 15) + pha_x[c][s];
+                    pha_x[c][s] = x; pha_y[c][s] = y;
+                    x = y;
+                }
+                pha_last[c] = clampi(y, -65536, 65535);
+                out[2u * k + c] += (y * mix) >> 7;
+            }
+    }
+}
+
 /* the patch's numbers, once per ISR call. quarter: frames per quarter note (the arp's clock) */
 static void fx_block(const patch_t *p, uint32_t quarter)
 {
@@ -237,7 +285,7 @@ static void fx_block(const patch_t *p, uint32_t quarter)
     uint32_t div = p->v[P_DLY_TIME] % NDDIV;
     d = p->v[P_CHO_RATE]; cho_inc = (uint32_t)(10 + ((d * d * 590) >> 14)) * 974u;   /* 0.1 .. 5.9 Hz */
     cho_depth_k = p->v[P_CHO_DEPTH] * 67;       /* x the triangle's +-2048 = Q16 samples: up to +-6 ms */
-    cho_mix = p->v[P_CHO_MIX];
+    cho_mix = 0;                                /* (RAIN 65) no chorus: its send and its three knobs are the phaser's (pha_process) */
     rev_mix = wet_q8(p->v[P_REV_MIX]);          /* (RAIN 11) up to 1.4 of the dry, was 0.7 */
     d = p->v[P_REV_SIZE]; rev_decay = 12000 + ((d * d * 19500) >> 14);   /* 0.37 .. 0.96: the top is a near-freeze */
     d = p->v[P_REV_DAMP]; rev_damp_k = 32768 - d * d * 2;   /* the one-pole's k at the half rate */

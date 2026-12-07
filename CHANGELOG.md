@@ -3,6 +3,20 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain65 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- A PHASER in place of the chorus (its send in the mixer, its RATE DEPTH MIX, CC 67-69; FX held + knob 4). PHASER +:
+  TYPE 90 (four stages, two notches: the small orange pedal of the 70s, the "Stranglehold" bass) or MOOG 12 (twelve
+  stages, six notches, lower and wider, FEEDBACK up to its resonance), FEEDBACK. Right sweeps a quarter turn behind
+  left. It runs on the first core in its own block (no lag, or the notches would turn into a comb). Sounds that had
+  chorus now phase: MIX to 0 if not wanted.
+- FX pages in a new order: REVERB, REVERB +, DELAY, DELAY +, DELAY 2, DELAY 2 +, PHASER, PHASER +, DRIVE. FX held:
+  knobs REVERB, DELAY 1, DELAY 2, PHASER (their mixes).
+- ENV pages: AMP ENV first, then FILTER ENV, then the new AUX ENV: a third envelope per track (ATTACK DECAY SUSTAIN
+  RELEASE, times as the others), a MATRIX source ("AUX"). Kept with the MEMORY slot like the matrix.
+
 ## 3.5-rain64 – 2026-12-06
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
