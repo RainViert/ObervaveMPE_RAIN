@@ -3,6 +3,13 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain72 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SELECT pressed goes back in HOME's round too: in the MIXER the row before (from LEVEL to PERFORM), from PERFORM to
+  the MIXER's MASTER.
+
 ## 3.5-rain71 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

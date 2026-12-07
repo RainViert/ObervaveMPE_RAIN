@@ -1,0 +1,10 @@
+# (RAIN 72) HOME's round backwards with SELECT: PERFORM > MIXER MASTER > DRIVE; then from LEVEL back to PERFORM
+3000 btn 3
+3200 shot
+3300 btn 3
+3500 shot
+3600 btn 8
+3700 btn 8
+3800 btn 3
+4000 shot
+4300 end
