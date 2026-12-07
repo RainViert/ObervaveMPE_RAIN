@@ -3,6 +3,17 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain73 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SOUND KIT (76): the sound pages (EDIT, ENV, LFO) follow the key struck: strike D and they show and edit the snare's
+  program, strike C the kick's; the header shows its name. The edits go into that program (kept like any program),
+  so keys that share a program change together (each key's tuning and level stay its own). On PERFORM the knobs
+  still move the whole kit.
+- The buttons' labels lit a little when nothing lights them (a backlight, one scan in five, ~1/5 of a lit LED); a
+  glowing button stays brighter, a lit one full.
+
 ## 3.5-rain72 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

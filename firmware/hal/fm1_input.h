@@ -104,6 +104,10 @@ static uint8_t fm1_led[FM1_NCOL];
 #define FM1_GLOW_NS 8000u        /* the glow pulse a frame (ns); a lit LED ~95 us ((RAIN 49) 8000, was 4000; (RAIN 63) 16000;
                                   * (RAIN 70) 8000 again, with FM1_GLOW_EVERY: brighter without the ISR waiting) */
 #endif
+#ifndef FM1_BG_EVERY
+#define FM1_BG_EVERY 5u          /* (RAIN 73) the buttons' backlight (labels readable when nothing is lit): one scan in five
+                                  * (~180 Hz), ~1/5 of a lit LED; a glowing one stays brighter (~0.4) */
+#endif
 #ifndef FM1_GLOW_EVERY
 #define FM1_GLOW_EVERY 3u        /* (RAIN 70) and every 3rd frame (~300 Hz) a glowing LED is lit the whole tick: ~0.39 of a lit
                                   * one (rain63 ~0.17), no time waited for; the user: "only the unlit ones brighter" */
@@ -297,7 +301,8 @@ static void fm1_input_tick(void)
     uint32_t p = fm1__tick_col, n = p + 1u == FM1_NCOL ? 0u : p + 1u, i;
     uint32_t w = 0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u);
     uint32_t boost = fm1_in.frames % FM1_GLOW_EVERY == 0u;   /* (RAIN 70) */
-    uint32_t lit = fm1_led[p] | (boost ? fm1_led_dim[p] : 0u), a = fm1_led_dim[p] & ~lit, b = fm1_led_bg[p] & ~lit & ~a;
+    uint32_t bgb = fm1_in.frames % FM1_BG_EVERY == 1u;   /* (RAIN 73) the backlight: lit one scan in FM1_BG_EVERY */
+    uint32_t lit = fm1_led[p] | (boost ? fm1_led_dim[p] : 0u) | (bgb ? fm1_led_bg[p] : 0u), a = fm1_led_dim[p] & ~lit, b = fm1_led_bg[p] & ~lit & ~a;
     uint32_t ta = a ? FM1__NS_T(FM1_GLOW_NS) : 0u, tb = b ? FM1__NS_T(fm1_led_bg_ns) : 0u;
     uint32_t tmax = ta > tb ? ta : tb;
     fm1__led_lines(0);
@@ -319,7 +324,7 @@ static void fm1_input_tick(void)
     } else {
         fm1__sr_word(w);
     }
-    fm1__led_lines(fm1_led[n] | (boost ? fm1_led_dim[n] : 0u));   /* (RAIN 70) */
+    fm1__led_lines(fm1_led[n] | (boost ? fm1_led_dim[n] : 0u) | (bgb ? fm1_led_bg[n] : 0u));   /* (RAIN 70, 73) */
     fm1__tick_col = (uint8_t)n;
     fm1__keys(p);                                  /* its keys now: no wait for the frame's end */
     if (n == 0u)

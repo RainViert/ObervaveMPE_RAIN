@@ -1,0 +1,23 @@
+# (RAIN 73) SOUND KIT (76): EDIT follows the key struck: D (snare) then FILTER shows the snare's program, CUTOFF turned
+# (into program 66); C (kick): the kick's
+3000 midi 0xC0 75 0
+3100 btn 6
+3150 btn 6
+3200 btn 6
+3250 btn 6
+3300 btn 6
+3350 btn 6
+3500 keys 0x200
+3600 keys 0
+3700 shot
+3800 enc 2 -1
+3850 enc 2 -1
+3900 enc 2 -1
+4000 shot
+4200 keys 0x80
+4300 keys 0
+4400 shot
+4600 keys 0x200
+4700 keys 0
+4800 shot
+5000 end

@@ -407,7 +407,37 @@ static void px_init(patch_t *sp)
         px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), px_l2_rate(sp), px_l2_shape(sp), px_l2_sync(sp));
     else px_set(sp, 0, 0, 0, 40, 0, 0);
 }
-static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[seq_trk % NTRK]; }
+static uint32_t kit_entry(uint32_t t, uint32_t pc);
+static uint8_t kedit_redraw;                   /* (RAIN 73) the main loop redraws page and header */
+/* (RAIN 73) a SOUND KIT on the track: the sound pages (EDIT, ENV, LFO) edit the program of the key struck last, as
+ * the kit plays it (kit_base), and it is stored into that program (kedit_store: prog_put, saved when quiet) */
+static uint8_t kedit_pc = 0xFF, kedit_dirty;
+static uint32_t kedit_page(void)
+{
+    return (page >= PG_OSC1 && page <= PG_FILTER2) || page == PG_AENV || page == PG_FENV || (page >= PG_LFO && page <= PG_LFOB);
+}
+static patch_t *kedit_patch(void)
+{
+    uint32_t t = seq_trk % NTRK, e;
+    if (kedit_pc > 11u || live_p[t].v[P_MODE] != M_SKIT || !kedit_page()) return 0;
+    e = kit_entry(t, kedit_pc);
+    if (e < KE_PROG || e >= KE_OFF) return 0;
+    return &kit_base[NKP + kedit_pc];
+}
+static patch_t *trk_patch(void) { patch_t *k = kedit_patch(); return k ? k : &live_p[seq_trk % NPART]; }
+static patch_t *ed_patch(uint32_t p) { patch_t *k; return is_a_only(p) ? &live_p[0] : (k = kedit_patch()) != 0 ? k : &live_p[seq_trk % NTRK]; }
+static void kedit_touch(const patch_t *d)       /* an edit: a kit's program to store, a track's sound edited */
+{
+    if (d >= kit_base && d < kit_base + NKT) kedit_dirty = 1;
+    else if (d >= live_p && d < live_p + NPART) trk_edited[(uint32_t)(d - live_p) % NTRK] = 1;
+}
+static void kedit_store(void)
+{
+    patch_t *k = kedit_patch();
+    if (!kedit_dirty) return;
+    kedit_dirty = 0;
+    if (k) prog_put(kit_entry(seq_trk % NTRK, kedit_pc) - KE_PROG, k);
+}
 static uint32_t ms2_x10(uint32_t t2)             /* (RAIN 70) an envelope time in half steps, ms x 10 */
 {
     uint32_t i = (t2 >> 1) & 127u;
@@ -420,7 +450,7 @@ static void env_t2_set(patch_t *sp, uint32_t prm, int32_t t2)   /* (RAIN 70) */
     px_init(sp);
     sp->v[prm] = (uint8_t)(t2 >> 1);
     sp->v[PX_FINE] = (uint8_t)((sp->v[PX_FINE] & ~(1u << i)) | (uint32_t)(t2 & 1) << i);
-    trk_edited[(uint32_t)(sp - live_p) % NTRK] = 1;
+    kedit_touch(sp);
 }
 static void keytrk_set(patch_t *sp, int32_t kt)   /* (RAIN 70) KEY TRK -128..126, stored bipolar */
 {
@@ -428,7 +458,7 @@ static void keytrk_set(patch_t *sp, int32_t kt)   /* (RAIN 70) KEY TRK -128..126
     px_init(sp);
     sp->v[P_KEYTRK] = (uint8_t)(kt / 2 + 64);
     sp->v[PX_FLAGS] |= 0x80u;
-    trk_edited[(uint32_t)(sp - live_p) % NTRK] = 1;
+    kedit_touch(sp);
 }
 static uint32_t ed_prog(void) { return trk_prog[seq_trk % NTRK]; }
 static uint32_t ed_edited(void) { return trk_edited[seq_trk % NTRK]; }
@@ -499,6 +529,19 @@ static uint8_t kit_key = 0xFF, kit_keys;       /* (RAIN 30) the key held last (a
 static void play_note(uint32_t on, uint32_t note, uint32_t vel)
 {
     note &= 127u;
+    if (on && live_p[seq_trk % NTRK].v[P_MODE] == M_SKIT && kedit_pc != note % 12u) {   /* (RAIN 73) EDIT follows the key */
+        uint32_t e = kit_entry(seq_trk % NTRK, note % 12u);
+        kedit_pc = (uint8_t)(note % 12u);
+        if (e >= KE_PROG && e < KE_OFF && kedit_page()) {
+            static char m[24];
+            patch_t tmp; uint32_t i, n = e - KE_PROG;
+            prog_get(n, &tmp);
+            m[0] = 0; scat(m, "EDIT "); fmt_u(m + slen(m), n + 1u); scat(m, " ");
+            for (i = 0; i < 10u && tmp.v[NPARAM + i] > ' '; i++) { char c[2] = {(char)tmp.v[NPARAM + i], 0}; scat(m, c); }
+            say(m);
+            kedit_redraw = 1;
+        }
+    }
     if (on) { kit_key = (uint8_t)note; kit_keys++; }
     else if (kit_keys && !--kit_keys) kit_key = 0xFF;
     if (on) note_part[note] = (uint8_t)(seq_trk % NTRK);
@@ -1116,9 +1159,10 @@ static void cc_map_init(void)
 static void set_param_in(patch_t *d, uint32_t p, int32_t v)
 {
     v = clampi(v, 0, PDEF[p].max);
+    if (p == P_MODE && d >= kit_base && d < kit_base + NKT && v >= M_KIT) v = M_KIT - 1;   /* (RAIN 73) a kit's drum is no kit */
     if (d->v[p] == v) return;
     d->v[p] = (uint8_t)v;
-    trk_edited[(uint32_t)(d - live_p) % NTRK] = 1;
+    kedit_touch(d);                             /* (RAIN 73) */
 }
 static void set_param(uint32_t p, int32_t v) { set_param_in(ed_patch(p), p, v); }
 
@@ -1384,12 +1428,12 @@ static void draw_page(void)
             scat(k[i].value, o < 0 ? "-" : o > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(o < 0 ? -o : o));
         } else if (page == PG_SUB && !layer && !SMK_PAD_HELD && i == 3u) {   /* (RAIN 71) GLIDE here (VOICE has VEL>AMP) */
             k[i].label = PDEF[P_GLIDE].name; k[i].present = 1;
-            k[i].v = live_p[seq_trk % NTRK].v[P_GLIDE]; k[i].max = PDEF[P_GLIDE].max;
+            k[i].v = trk_patch()->v[P_GLIDE]; k[i].max = PDEF[P_GLIDE].max;
             param_value(k[i].value, P_GLIDE, (uint32_t)k[i].v);
         } else if (page == PG_SUB && !layer && !SMK_PAD_HELD) {   /* (RAIN 51) the sub oscillator of the track's sound */
             static const char *const SL[4] = {"WAVE", "OCTAVE", "LEVEL", ""};
             static const char *const SWN[3] = {"SQUARE", "SAW", "SINE"};
-            const patch_t *sp = &live_p[seq_trk % NPART];
+            const patch_t *sp = trk_patch();
             uint32_t lv = px_sub_lvl(sp);
             k[i].label = SL[i];
             k[i].present = i < 3u;
@@ -1398,7 +1442,7 @@ static void draw_page(void)
             else if (i == 2u) { if (lv) fmt_u(k[i].value, lv); else scat(k[i].value, "OFF"); k[i].v = lv; k[i].max = 127; }
         } else if (page == PG_LFOB && !layer && !SMK_PAD_HELD) {   /* (RAIN 52) LFO 2 of the track's sound */
             static const char *const LL2[4] = {"SHAPE", "RATE", "SYNC", ""};
-            const patch_t *sp = &live_p[seq_trk % NPART];
+            const patch_t *sp = trk_patch();
             k[i].label = LL2[i];
             k[i].present = i < 3u;
             if (!i) { uint32_t w = px_l2_shape(sp); param_value(k[i].value, P_LFO_SHAPE, w); k[i].v = w; k[i].max = 5; }
@@ -2895,6 +2939,7 @@ static void app_main(void)
 #endif
     engine_init();
     cc_map_init();
+    {   uint32_t bb; for (bb = 0; bb < 14u; bb++) fm1_led_key_bg(bb, 1); }   /* (RAIN 73) every button's label a little lit */
     {
         uint32_t n;
         for (n = 0; n < NPSECT; n++)
@@ -3008,6 +3053,8 @@ static void app_main(void)
         uint32_t rel, b, sel_up, lit = 0, base = (uint32_t)(KEY0 + 12 * set.oct), np = page;
         int32_t e;
         clk_out();                              /* (RAIN 62) */
+        kedit_store();                          /* (RAIN 73) a kit key's program edited: into the program */
+        if (kedit_redraw) { kedit_redraw = 0; dirty_page = dirty_hdr = 1; }
         if (cpu1_bad) {                         /* (RAIN 18) the second core failed (its start crashed, it answered wrong or
                                                  * late): off for good, saved; the user may switch it on again */
             static const char *const WHY[7] = {"", "CRASHED BEFORE", "NO ANSWER", "WRONG RESULT", "TOO LATE", "RESET WHILE RUNNING", "RAM JOB WRONG"};
@@ -3418,25 +3465,25 @@ static void app_main(void)
                 *o = (int8_t)clampi((int32_t)*o + e, -64, 64);
                 rain_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_SUB && !layer && !SMK_PAD_HELD && k == 3) {   /* (RAIN 71) GLIDE */
-                set_param_in(&live_p[seq_trk % NTRK], P_GLIDE, (int32_t)live_p[seq_trk % NTRK].v[P_GLIDE] + e * 2);
+                set_param_in(trk_patch(), P_GLIDE, (int32_t)trk_patch()->v[P_GLIDE] + e * 2);
             } else if (page == PG_SUB && !layer && !SMK_PAD_HELD) {   /* (RAIN 51) */
-                patch_t *sp = &live_p[seq_trk % NPART];
+                patch_t *sp = trk_patch();
                 px_init(sp);
                 {   uint32_t lv = px_sub_lvl(sp), oc = px_sub_oct(sp), wv = px_sub_wave(sp);
                     if (k == 0) wv = (uint32_t)clampi((int32_t)wv + e, 0, 2);
                     else if (k == 1) oc = e > 0 ? 1u : 0u;
                     else if (k == 2) lv = (uint32_t)clampi((int32_t)lv + e, 0, 127);
                     px_set(sp, lv, oc, wv, px_l2_rate(sp), px_l2_shape(sp), px_l2_sync(sp)); }
-                trk_edited[seq_trk % NTRK] = 1;
+                kedit_touch(sp);
             } else if (page == PG_LFOB && !layer && !SMK_PAD_HELD) {   /* (RAIN 52) */
-                patch_t *sp = &live_p[seq_trk % NPART];
+                patch_t *sp = trk_patch();
                 px_init(sp);
                 {   uint32_t sh = px_l2_shape(sp), ra = px_l2_rate(sp), sy = px_l2_sync(sp);
                     if (k == 0) sh = (uint32_t)clampi((int32_t)sh + e, 0, 5);
                     else if (k == 1) ra = (uint32_t)clampi((int32_t)ra + e, 0, 127);
                     else if (k == 2) sy = e > 0 ? 1u : 0u;
                     px_set(sp, px_sub_lvl(sp), px_sub_oct(sp), px_sub_wave(sp), ra, sh, sy); }
-                trk_edited[seq_trk % NTRK] = 1;
+                kedit_touch(sp);
             } else if (page == PG_PHAB && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) */
                 if (k == 0) set.pha_type = e > 0 ? 1u : 0u;
                 else if (k == 1) set.pha_fb = (uint8_t)clampi((int32_t)(set.pha_fb & 127u) + e, 0, 127);
