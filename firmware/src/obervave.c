@@ -1004,8 +1004,8 @@ static void take_check(void)                    /* the take is over: keys up and
 /* (RAIN 76) a drum track recording: a key held repeats on REC's grid (QUANT; OFF: every step) and every hit is
  * written, as a drum machine's note repeat */
 static uint32_t dirty_steps;                    /* (defined with the others below) */
-static uint8_t roll_vel[128];
-static uint16_t roll_last[128];
+static uint8_t roll_vel[128] __attribute__((section(".pool")));   /* (out of the 64 KB: the SMK-37's was full) */
+static uint16_t roll_last[128] __attribute__((section(".pool")));
 static uint32_t roll_g8(uint32_t t)              /* the grid in steps Q8 */
 {
     uint32_t rq = set.rec_qt[t % NTRK] % NRQ, g8 = 256u;

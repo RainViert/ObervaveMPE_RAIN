@@ -103,7 +103,7 @@ static uint32_t rv_div = 2, rvt[NRT];          /* (RAIN 57) the reverb's rate di
 #define SP_NR 1709u
 static volatile uint32_t ctl_rv_spring;         /* (main loop writes) the type: 0 PLATE, 1 SPRING, 2 REVERSE (RAIN 63) */
 static uint32_t rv_spring, sp_j;
-static int32_t sp_st[2][SP_M * SP_K];
+static int32_t sp_st[2][SP_M * SP_K] __attribute__((section(".pool")));   /* (RAIN 76: out of the 64 KB) */
 /* (RAIN 63) the REVERSE type (as the hardware halls do it live: the future cannot be had): the send, diffused by four
  * allpasses, into a window of up to 0.72 s chained through the plate's eight long lines; 32 taps across it whose
  * levels rise with their delay, so the sound swells after the note and stops dead at the window's end (SIZE: 0.1 ..

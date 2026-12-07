@@ -10,6 +10,8 @@ A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave releas
 - Drum tracks (DRUM KIT, SOUND KIT) recording: a key held repeats on REC's quantise grid (QUANT on the TRACKS view;
   OFF: every step) and every hit is written, like a drum machine's note repeat; let go, it stops. A drum's note is
   never tied over steps any more, however long it is held.
+- (The SMK-37 build's RAM was 100 bytes too full: the roll's notes, the spring's allpasses and the second core's bus
+  are in the pool now.)
 
 ## 3.5-rain75 – 2026-12-07
 

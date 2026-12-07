@@ -1009,7 +1009,7 @@ static uint32_t snd_cur, fxq_ready, fxq_n, fxq_quarter;
  * after waiting. Core 0 has done every voice's control first (voice_block): core 1 only renders */
 static uint8_t c1_vs[NV], c1_nv;
 static uint32_t c1_fx, c1_set;
-static int32_t c1_bus[NPART][2u * CTL], c1_d[CTL], c1_d2[CTL], c1_r[CTL];
+static int32_t c1_bus[NPART][2u * CTL] __attribute__((section(".pool"))), c1_d[CTL], c1_d2[CTL], c1_r[CTL];   /* (RAIN 76: the bus in the pool) */
 static void c1_step(uint32_t b)
 {
     uint32_t i, k;
