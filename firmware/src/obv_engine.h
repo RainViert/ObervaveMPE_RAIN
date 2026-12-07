@@ -98,9 +98,12 @@ enum { MD_OFF, MD_AMP, MD_CUT, MD_VIB, MD_PWM, NMD };
 /* (RAIN 9) the modulation matrix, as the Oberheim Matrix-6/12: per track MM_N slots, each a source to a destination by an
  * amount -100..100 %. Worked per voice per control block (16 samples); a track with no slot in use costs nothing */
 #define MM_N 8u
-enum { MXS_OFF, MXS_LFO, MXS_FENV, MXS_AENV, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND, MXS_LFO2, MXS_AUX, NMXS };   /* (RAIN 65: + AUX ENV) */   /* (RAIN 52: + LFO 2, last: saved slots keep their numbers) */
+enum { MXS_OFF, MXS_LFO, MXS_FENV, MXS_AENV, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND, MXS_LFO2, MXS_AUX, MXS_CC74, NMXS };   /* (RAIN 69: + CC 74) */   /* (RAIN 65: + AUX ENV) */   /* (RAIN 52: + LFO 2, last: saved slots keep their numbers) */
 enum { MXD_OFF, MXD_PITCH, MXD_O1, MXD_O2, MXD_PW, MXD_CUT, MXD_RESO, MXD_AMP, MXD_PAN, MXD_O1LVL, MXD_O2LVL, MXD_NOISE,
-       MXD_XMOD, MXD_SDLY, MXD_SDLY2, MXD_SREV, NMXD };   /* (RAIN 12: + the sends, per voice) */
+       MXD_XMOD, MXD_SDLY, MXD_SDLY2, MXD_SREV, MXD_PW1, MXD_PW2, MXD_DTIME, NMXD };   /* (RAIN 69: + each PW, DELAY 1's TIME) */
+static volatile uint8_t ctl_cc74;               /* (RAIN 69) the last CC 74 (not an MPE member's): a MATRIX source */
+static int32_t dtime_v;
+static uint32_t dtime_seen;   /* (RAIN 12: + the sends, per voice) */
 typedef struct { uint8_t src, dst; int8_t amt; } mm_slot_t;
 static mm_slot_t ctl_mm[NPART][MM_N];           /* (main loop writes, ISR reads) */
 static volatile uint8_t ctl_aux[NPART][4];      /* (RAIN 65) each track's AUX ENV: A D S R (0..127) */
@@ -846,6 +849,7 @@ static void voice_block(voice_t *v, uint32_t card)
                 case MXS_PRESS: val = mq_p; break;
                 case MXS_SLIDE: val = mq_s; break;
                 case MXS_WHEEL: val = (int32_t)pv[P_MOD_DEPTH] * 258; break;
+                case MXS_CC74: val = (int32_t)ctl_cc74 * 258; break;   /* (RAIN 69) */
                 default: val = v->rnd; break;
                 }
                 mx[m->dst] += (val * ((int32_t)m->amt * 328)) >> 15;   /* (100 % = x 1.0) */
@@ -870,8 +874,9 @@ static void voice_block(voice_t *v, uint32_t card)
         if ((xf & 2u) && ctl_mpe_sdst == MD_PWM) mpw += mq_s * (int32_t)ctl_mpe_samt;
     }
     mpw += mx[MXD_PW] * 127;                    /* (RAIN 9: 100 % = the LFO's PWM at full depth) */
-    v->pw1 = pw_mod(g->pw1_base, (pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0) + mpw);
-    v->pw2 = pw_mod(g->pw2_base, (pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0) + mpw);
+    v->pw1 = pw_mod(g->pw1_base, (pv[P_LFO_PWM_TO] != TO_O2 ? tmp : 0) + mpw + mx[MXD_PW1] * 127);   /* (RAIN 69: + each its own) */
+    v->pw2 = pw_mod(g->pw2_base, (pv[P_LFO_PWM_TO] != TO_O1 ? tmp : 0) + mpw + mx[MXD_PW2] * 127);
+    if (mx[MXD_DTIME]) { dtime_v = mx[MXD_DTIME]; dtime_seen = 1; }   /* (RAIN 69) DELAY 1's TIME: the last voice's this block */
     /* cutoff, Q8 semitones */
     cut = g->cut_sm + 8 * 256 + ((fenv * g->fenv_amt * 390) >> 15)
         + ((int32_t)v->note - 60) * g->keytrk * 2 + (((int32_t)v->vel - 64) * g->velflt >> 1)
@@ -1187,6 +1192,8 @@ static void engine_audio(int32_t *out, uint32_t n)
         snd_r[i] = sat16((clampi(snd_r[i], -262144, 262143) >> 2) * vol_q12 >> 10);
         snd_v[i] = sat16((clampi(snd_v[i], -262144, 262143) >> 2) * vol_q12 >> 10);
     }
+    ctl_dtime_mod = dtime_seen ? dtime_v : 0;   /* (RAIN 69) */
+    dtime_seen = 0;
     pha_process(out, snd_c, n, &live);          /* (RAIN 65) the phaser: here, at once (no block's lag: its notches need the dry) */
     if (pipe) {                                 /* (RAIN 17) the effects' returns of the block before */
         if (fxq_ready) {                        /* (RAIN 59) core 1 did them step by step; a longer block before: the rest */

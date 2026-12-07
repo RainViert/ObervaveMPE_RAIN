@@ -114,12 +114,15 @@ _Static_assert(sizeof set <= SETTINGS_MAX, "the settings outgrew their sector");
 #define DLY_MS (set.dly_ms_lo | (uint32_t)set.dly_ms_hi << 8)
 #define RAIN_PAGE(pg) ((pg) == PG_MPE || (pg) == PG_MPE2)   /* (RAIN 66: the delays' pages have their own code, DLY_PAGE) */
 #define DLY_PAGE(pg) ((pg) == PG_DELAY || (pg) == PG_DELAY2 || (pg) == PG_DLY2 || (pg) == PG_DLY2P)
-static const char *const MXS_NAME[NMXS] = {"OFF", "LFO", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2", "AUX ENV"};
-/* (RAIN 68) the SOURCE knob's order (the numbers saved stay): the envelopes amp, filter, aux, then the LFOs, then the rest */
-static const uint8_t MXS_ORD[NMXS] = {MXS_OFF, MXS_AENV, MXS_FENV, MXS_AUX, MXS_LFO, MXS_LFO2, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_SLIDE, MXS_WHEEL, MXS_RAND};
+static const char *const MXS_NAME[NMXS] = {"OFF", "LFO 1", "F-ENV", "A-ENV", "VELO", "KEY", "PRESS", "SLIDE", "WHEEL", "RAND", "LFO 2", "AUX ENV", "CC 74"};
+/* (RAIN 68/69) the knobs' order (the numbers saved stay, new ones at the end): the user's */
+static const uint8_t MXS_ORD[NMXS] = {MXS_OFF, MXS_VEL, MXS_KEY, MXS_PRESS, MXS_AENV, MXS_FENV, MXS_AUX, MXS_LFO, MXS_LFO2, MXS_SLIDE, MXS_WHEEL, MXS_CC74, MXS_RAND};
 static uint32_t mxs_pos(uint32_t s) { uint32_t i; for (i = 0; i < NMXS; i++) if (MXS_ORD[i] == s % NMXS) return i; return 0; }
-static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "OSC 1", "OSC 2", "PW", "CUTOFF", "RESO", "LEVEL", "PAN", "O1 LVL",
-                                           "O2 LVL", "NOISE", "X-MOD", "DLY SND", "DLY2 SND", "REV SND"};
+static const uint8_t MXD_ORD[NMXD] = {MXD_OFF, MXD_PITCH, MXD_O1, MXD_PW1, MXD_O2, MXD_PW2, MXD_CUT, MXD_RESO, MXD_AMP, MXD_PAN, MXD_NOISE,
+                                      MXD_SREV, MXD_SDLY, MXD_DTIME, MXD_SDLY2, MXD_O1LVL, MXD_O2LVL, MXD_XMOD, MXD_PW};
+static uint32_t mxd_pos(uint32_t d) { uint32_t i; for (i = 0; i < NMXD; i++) if (MXD_ORD[i] == d % NMXD) return i; return 0; }
+static const char *const MXD_NAME[NMXD] = {"OFF", "PITCH", "O1 PITCH", "O2 PITCH", "PW 1+2", "CUTOFF", "RESO", "LEVEL", "PAN", "O1 LVL",
+                                           "O2 LVL", "NOISE", "X-MOD", "DLY1 SND", "DLY2 SND", "REV SND", "O1 PW", "O2 PW", "DLY TIME"};
 #define NDR 5u                                  /* (RAIN 14: + 1/16) */
 #define DRATE(x) ((x) % NDR)
 static const uint16_t DR_MAX_MS[NDR] = {1040, 2080, 4160, 8320, 16640};   /* (RAIN 2) what each RATE's lines hold
@@ -1394,7 +1397,7 @@ static void draw_page(void)
             k[i].present = 1;
             if (!i) { fmt_u(k[i].value, set.mm_slot % MM_N + 1u); k[i].v = set.mm_slot % MM_N; k[i].max = MM_N - 1u; }
             else if (i == 1) { scat(k[i].value, MXS_NAME[m->src % NMXS]); k[i].v = (int32_t)mxs_pos(m->src); k[i].max = NMXS - 1u; }
-            else if (i == 2) { scat(k[i].value, MXD_NAME[m->dst % NMXD]); k[i].v = m->dst % NMXD; k[i].max = NMXD - 1u; }
+            else if (i == 2) { scat(k[i].value, MXD_NAME[m->dst % NMXD]); k[i].v = (int32_t)mxd_pos(m->dst); k[i].max = NMXD - 1u; }
             else {
                 int32_t a = clampi(m->amt, -100, 100);
                 scat(k[i].value, a < 0 ? "-" : a > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(a < 0 ? -a : a)); scat(k[i].value, "%");
@@ -1554,9 +1557,9 @@ static void draw_mm_list(void)                  /* (RAIN 9) the MATRIX page: the
         l[0] = 0;
         fmt_u(l, k + 1u); scat(l, " ");
         if (m->src || m->dst) {
-            static const char *const SS[NMXS] = {"OFF", "LFO", "FENV", "AENV", "VEL", "KEY", "PRES", "SLID", "WHL", "RND", "LF2", "AUX"};
+            static const char *const SS[NMXS] = {"OFF", "LFO", "FENV", "AENV", "VEL", "KEY", "PRES", "SLID", "WHL", "RND", "LF2", "AUX", "C74"};
             static const char *const DS[NMXD] = {"OFF", "PTCH", "OSC1", "OSC2", "PW", "CUT", "RES", "LVL", "PAN", "O1LV", "O2LV",
-                                                 "NOIS", "XMOD", "DLY", "DLY2", "REV"};
+                                                 "NOIS", "XMOD", "DLY", "DLY2", "REV", "O1PW", "O2PW", "DTIM"};
             scat(l, SS[m->src % NMXS]); scat(l, ">"); scat(l, DS[m->dst % NMXD]); scat(l, a < 0 ? "-" : "+");
             fmt_u(l + slen(l), (uint32_t)(a < 0 ? -a : a));
         } else scat(l, "-");
@@ -2675,6 +2678,7 @@ static void midi_in(uint32_t notes_only)
             else if (kind == 0xB0u && d1 == 74u) { mpe_slide[c] = (int8_t)((int32_t)d2 - 64); xnote(c, 2, d2); }
             continue;                           /* (a member's other messages: none of the track's) */
         }
+        if (kind == 0xB0u && d1 == 74u) ctl_cc74 = (uint8_t)d2;   /* (RAIN 69) a MATRIX source too (and the cutoff as ever) */
         if (ctl_mpe_range) ;                    /* (channel 1, the MPE master: track A's as ever) */
         else if (set.midi_ch && ch > set.midi_ch && ch < set.midi_ch + NTRK) {   /* the next three channels: tracks B-D */
             uint32_t t = ch - set.midi_ch;
@@ -3383,7 +3387,7 @@ static void app_main(void)
                 mm_slot_t *m = &set.mm[seq_trk % NTRK][set.mm_slot % MM_N];
                 if (k == 0) set.mm_slot = (uint8_t)clampi((int32_t)(set.mm_slot % MM_N) + s1, 0, MM_N - 1);
                 else if (k == 1) m->src = MXS_ORD[clampi((int32_t)mxs_pos(m->src) + s1, 0, NMXS - 1)];   /* (RAIN 68) */
-                else if (k == 2) m->dst = (uint8_t)clampi((int32_t)(m->dst % NMXD) + s1, 0, NMXD - 1);
+                else if (k == 2) m->dst = MXD_ORD[clampi((int32_t)mxd_pos(m->dst) + s1, 0, NMXD - 1)];   /* (RAIN 69) */
                 else m->amt = (int8_t)clampi((int32_t)m->amt + e, -100, 100);
                 if (k) { trk_edited[seq_trk % NTRK] = 1; dirty_hdr = 1; }   /* (RAIN 10: the sound is changed, * in the header) */
                 rain_apply(); set_dirty = 1; set_t = fm1_ms; dirty_steps = 1;
