@@ -31,6 +31,8 @@ enum {
 #define PX_L2_RATE (PX_SUB_LVL + 1u)            /* LFO 2's rate (as LFO's RATE) */
 #define PX_FLAGS (PX_SUB_LVL + 2u)              /* bit 0 sub -2 oct, 1-2 sub wave (SQUARE, SAW, SINE), 3-5 LFO 2 shape, 6 LFO 2 KEY sync */
 #define PX_FREE (PX_SUB_LVL + 3u)               /* PX_FREE .. PX_OK - 1: free for what comes */
+#define PX_FINE (PX_SUB_LVL + 5u)               /* (RAIN 70) bits 0-5: the envelopes' times a half step on (FA FD FR AA AD AR);
+                                                 * PX_FLAGS bit 7: KEY TRK is bipolar (64 = 0) */
 #define PX_OK (PATCH_BYTES - 1u)
 #define PX_MAGIC 0x5Cu
 #define PX_MAGIC1 0x5Bu                         /* rain51/52: 74 sub oct, 75 sub wave, 76 LFO 2 rate, 77 its shape, 78 its sync */
@@ -204,11 +206,26 @@ static void px_set(patch_t *p, uint32_t lvl, uint32_t oct, uint32_t wave, uint32
 {                                               /* (RAIN 54) written always in the packed layout */
     p->v[PX_SUB_LVL] = (uint8_t)(lvl & 127u);
     p->v[PX_L2_RATE] = (uint8_t)(rate & 127u);
-    p->v[PX_FLAGS] = (uint8_t)((oct & 1u) | (wave % 3u) << 1 | (shape % 6u) << 3 | (sync & 1u) << 6);
-    p->v[PX_FREE] = p->v[PX_FREE + 1u] = p->v[PX_FREE + 2u] = 0;
+    uint32_t keep = p->v[PX_OK] == PX_MAGIC;    /* (RAIN 70) a packed one keeps its fine bits and the KEY TRK flag */
+    uint32_t b7 = keep ? p->v[PX_FLAGS] & 0x80u : 0u;
+    p->v[PX_FLAGS] = (uint8_t)((oct & 1u) | (wave % 3u) << 1 | (shape % 6u) << 3 | (sync & 1u) << 6 | b7);
+    if (!keep) p->v[PX_FREE] = p->v[PX_FREE + 1u] = p->v[PX_FREE + 2u] = 0;
     p->v[PX_OK] = PX_MAGIC;
 }
 
+/* (RAIN 70) the envelopes' times in half steps (0..255): the value * 2 + its fine bit */
+static const uint8_t ENV_FP[6] = {P_FA, P_FD, P_FR, P_AA, P_AD, P_AR};
+static int32_t env_fine_i(uint32_t p) { uint32_t i; for (i = 0; i < 6u; i++) if (ENV_FP[i] == p) return (int32_t)i; return -1; }
+static uint32_t env_t2(const patch_t *p, uint32_t prm)
+{
+    int32_t i = env_fine_i(prm);
+    uint32_t v = p->v[prm] & 127u;
+    return v * 2u + (i >= 0 && p->v[PX_OK] == PX_MAGIC && v < 127u ? p->v[PX_FINE] >> i & 1u : 0u);
+}
+static int32_t keytrk_of(const patch_t *p)       /* (RAIN 70) KEY TRK -128..126 (bipolar) or 0..127 (as saved before) */
+{
+    return p->v[PX_OK] == PX_MAGIC && (p->v[PX_FLAGS] & 0x80u) ? ((int32_t)(p->v[P_KEYTRK] & 127u) - 64) * 2 : (int32_t)(p->v[P_KEYTRK] & 127u);
+}
 static void patch_defaults(patch_t *p)
 {
     uint32_t i;

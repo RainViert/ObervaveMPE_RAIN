@@ -94,7 +94,8 @@ static struct {
 #define ROWN_OK 0x7Fu
 #define MPECH_OK 0x8Du
 #define KLVL_OK 0x9Cu
-#define AUX_OK 0xA5u
+#define AUX_OK 0xA6u                            /* (RAIN 70: A D R in half steps; 0xA5 = rain65-69's, whole steps) */
+#define AUX_OK0 0xA5u
 static const uint16_t KLVL_Q12[31] = {258,290,325,365,410,460,516,579,649,728,817,917,1029,1154,1295,1453,1631,1830,2053,2303,2584,2900,3254,3651,4096,4596,5157,5786,6492,7284,8173};   /* (RAIN 61) -24..+6 dB */
 static char c1_text[40], c1_text2[40] = "SECOND CORE";                        /* (RAIN 22) the last failure in words, shown again on SELECT */
 static uint8_t c1_why;                          /* (RAIN 19) why the second core failed this power-on (0: it did not) */
@@ -166,13 +167,13 @@ static void aux_defaults(void)                  /* (RAIN 65) the phaser 90 witho
 {
     uint32_t t;
     set.pha_type = 0; set.pha_fb = 0;
-    for (t = 0; t < NTRK; t++) { set.aux[t][0] = 0; set.aux[t][1] = 60; set.aux[t][2] = 0; set.aux[t][3] = 40; }
+    for (t = 0; t < NTRK; t++) { set.aux[t][0] = 0; set.aux[t][1] = 120; set.aux[t][2] = 0; set.aux[t][3] = 80; }   /* (half steps) */
 }
 static void rain_apply(void)                    /* (RAIN) the settings into the engine */
 {
     ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
     ctl_pha_type = set.pha_type & 1u; ctl_pha_fb = set.pha_fb & 127u;   /* (RAIN 65) */
-    {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = set.aux[t][j] & 127u; }
+    {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = j == 2u ? set.aux[t][j] & 127u : (set.aux[t][j] > 254u ? 254u : set.aux[t][j]); }
     ctl_mpe_range = MPE_RANGE[set.mpe % NMPE];
     ctl_mpe_pdst = set.mpe_pdst % NMD; ctl_mpe_pamt = set.mpe_pamt & 127u;
     ctl_mpe_sdst = set.mpe_sdst % NMD; ctl_mpe_samt = set.mpe_samt & 127u;
@@ -404,6 +405,28 @@ static void px_init(patch_t *sp)
     else px_set(sp, 0, 0, 0, 40, 0, 0);
 }
 static patch_t *ed_patch(uint32_t p) { return is_a_only(p) ? &live_p[0] : &live_p[seq_trk % NTRK]; }
+static uint32_t ms2_x10(uint32_t t2)             /* (RAIN 70) an envelope time in half steps, ms x 10 */
+{
+    uint32_t i = (t2 >> 1) & 127u;
+    return (t2 & 1u) && i < 127u ? (TIME_MS_X10[i] + TIME_MS_X10[i + 1u]) >> 1 : TIME_MS_X10[i];
+}
+static void env_t2_set(patch_t *sp, uint32_t prm, int32_t t2)   /* (RAIN 70) */
+{
+    int32_t i = env_fine_i(prm);
+    t2 = clampi(t2, 0, 254);
+    px_init(sp);
+    sp->v[prm] = (uint8_t)(t2 >> 1);
+    sp->v[PX_FINE] = (uint8_t)((sp->v[PX_FINE] & ~(1u << i)) | (uint32_t)(t2 & 1) << i);
+    trk_edited[(uint32_t)(sp - live_p) % NTRK] = 1;
+}
+static void keytrk_set(patch_t *sp, int32_t kt)   /* (RAIN 70) KEY TRK -128..126, stored bipolar */
+{
+    kt = clampi(kt, -128, 126);
+    px_init(sp);
+    sp->v[P_KEYTRK] = (uint8_t)(kt / 2 + 64);
+    sp->v[PX_FLAGS] |= 0x80u;
+    trk_edited[(uint32_t)(sp - live_p) % NTRK] = 1;
+}
 static uint32_t ed_prog(void) { return trk_prog[seq_trk % NTRK]; }
 static uint32_t ed_edited(void) { return trk_edited[seq_trk % NTRK]; }
 
@@ -624,7 +647,11 @@ static void mx_to_set(const mixset_t *m)        /* into the settings and the eng
     else memset(set.kit_tune, 0, sizeof set.kit_tune);
     if (m->klvl_ok == KLVL_OK) memcpy(set.kit_lvl, m->kit_lvl, sizeof set.kit_lvl);   /* (RAIN 61) */
     else memset(set.kit_lvl, 0, sizeof set.kit_lvl);
-    if (m->aux_ok == AUX_OK) { set.pha_type = m->pha_type; set.pha_fb = m->pha_fb; memcpy(set.aux, m->aux, sizeof set.aux); }   /* (RAIN 65) */
+    if (m->aux_ok == AUX_OK || m->aux_ok == AUX_OK0) {   /* (RAIN 65; 70: rain65-69's whole steps doubled) */
+        uint32_t t, j;
+        set.pha_type = m->pha_type; set.pha_fb = m->pha_fb; memcpy(set.aux, m->aux, sizeof set.aux);
+        if (m->aux_ok == AUX_OK0) for (t = 0; t < NTRK; t++) for (j = 0; j < 4u; j++) if (j != 2u) set.aux[t][j] = (uint8_t)((set.aux[t][j] & 127u) * 2u);
+    }
     else aux_defaults();
     mix_apply();
     rain_apply();
@@ -1371,12 +1398,11 @@ static void draw_page(void)
             else if (i == 1u) { k[i].v = set.pha_fb & 127u; k[i].max = 127; fmt_u(k[i].value, k[i].v); }
         } else if (page == PG_XENV && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) the track's AUX ENV, as the others' knobs */
             static const char *const XL[4] = {"ATTACK", "DECAY", "SUSTAIN", "RELEASE"};
-            static const uint8_t XP[4] = {P_FA, P_FD, P_FS, P_FR};
             uint32_t t = seq_trk % NTRK;
             k[i].label = XL[i];
             k[i].present = 1;
-            k[i].v = set.aux[t][i] & 127u; k[i].max = 127;
-            param_value(k[i].value, XP[i], k[i].v);
+            if (i == 2u) { k[i].v = set.aux[t][i] & 127u; k[i].max = 127; fmt_u(k[i].value, (uint32_t)k[i].v); }
+            else { k[i].v = set.aux[t][i] > 254u ? 254 : set.aux[t][i]; k[i].max = 254; fmt_ms(k[i].value, ms2_x10((uint32_t)k[i].v)); }   /* (RAIN 70: half steps) */
         } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) the reverb's type */
             static const char *const RBL[4] = {"TYPE", "RATE", "", ""};
             k[i].label = RBL[i];
@@ -1459,7 +1485,15 @@ static void draw_page(void)
             k[i].max = PDEF[p].max;
             k[i].bip = PDEF[p].kind == K_BIP || PDEF[p].kind == K_SEMI || PDEF[p].kind == K_MORPH;
             k[i].present = 1;
-            param_value(k[i].value, (uint32_t)p, (uint32_t)ed_patch((uint32_t)p)->v[p]);
+            if (env_fine_i((uint32_t)p) >= 0) {  /* (RAIN 70) the envelopes' times in half steps */
+                uint32_t t2 = env_t2(ed_patch((uint32_t)p), (uint32_t)p);
+                k[i].v = (int32_t)t2; k[i].max = 254; fmt_ms(k[i].value, ms2_x10(t2));
+            } else if (p == P_KEYTRK) {          /* (RAIN 70) bipolar */
+                int32_t kt = keytrk_of(ed_patch((uint32_t)p)), pc = (kt * 100 + (kt < 0 ? -63 : 63)) / 127;
+                k[i].v = kt + 128; k[i].max = 254; k[i].bip = 1;
+                scat(k[i].value, pc < 0 ? "-" : pc > 0 ? "+" : ""); fmt_u(k[i].value + slen(k[i].value), (uint32_t)(pc < 0 ? -pc : pc)); scat(k[i].value, "%");
+            }
+            else param_value(k[i].value, (uint32_t)p, (uint32_t)ed_patch((uint32_t)p)->v[p]);
         }
     }
     {
@@ -2917,6 +2951,11 @@ static void app_main(void)
     if (set.recm_ok != RECM_OK || set.rec_mode > 1u || set.mpe_rec > 1u) { set.rec_mode = set.mpe_rec = 0; set.recm_ok = RECM_OK; }   /* (RAIN 38) */
     if (set.ktune_ok != KTUNE_OK) { memset(set.kit_tune, 0, sizeof set.kit_tune); set.ktune_ok = KTUNE_OK; }   /* (RAIN 33) untuned */
     if (set.klvl_ok != KLVL_OK) { memset(set.kit_lvl, 0, sizeof set.kit_lvl); set.klvl_ok = KLVL_OK; }   /* (RAIN 61) as they are */
+    if (set.aux_ok == AUX_OK0) {                /* (RAIN 70) rain65-69's: whole steps, doubled */
+        uint32_t t, j;
+        for (t = 0; t < NTRK; t++) for (j = 0; j < 4u; j++) if (j != 2u) set.aux[t][j] = (uint8_t)((set.aux[t][j] & 127u) * 2u);
+        set.aux_ok = AUX_OK;
+    }
     if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
     if (set.rain9_ok != RAIN9_OK) { memset(set.mm, 0, sizeof set.mm); set.mm_slot = 0; set.rain9_ok = RAIN9_OK; }   /* (RAIN 9) */
     if (set.rain4_ok != RAIN4_OK) { set.d1_pp = 0; set.rain4_ok = RAIN4_OK; }   /* (RAIN 4) mono, as rain4 */
@@ -3037,6 +3076,13 @@ static void app_main(void)
         {
             uint32_t mh = is_seq_page(page) && seq_view == SV_STEPS && !layer && (fm1_in.buttons >> BTN_SEL & 1u);
             if (mh != more_held) { more_held = mh; dirty_page = dirty_steps = 1; }   /* (SELECT held in STEPS: STEP+) */
+        }
+        if (sel_up && !layer) {                 /* (RAIN 70) SELECT pressed: one page back in its button's round (EDIT, ENV,
+                                                 * LFO, FX); GLOBAL, OUTPUT, CHANNELS keep their own */
+            static const uint8_t GF[4] = {PG_OSC1, PG_AENV, PG_LFO, PG_REVERB}, GN[4] = {7, 3, 5, 9};
+            uint32_t gi;
+            for (gi = 0; gi < 4u; gi++)
+                if (page >= GF[gi] && page < (uint32_t)GF[gi] + GN[gi]) { np = GF[gi] + (page - GF[gi] + GN[gi] - 1u) % GN[gi]; break; }
         }
         if (sel_up && page == PG_OUTPUT && !layer) { link_set(set.link + 1u); dirty_page = 1; }   /* (3.4) OUTPUT: SELECT pressed = VIBE LINK off > on > control */
         if (sel_up && page == PG_MPE2 && !layer) {   /* (RAIN 18) CHANNELS: SELECT pressed = 1 / 2 CORES */
@@ -3368,7 +3414,7 @@ static void app_main(void)
                 rain_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_XENV && !layer && !SMK_PAD_HELD) {   /* (RAIN 65) */
                 uint8_t *x = &set.aux[seq_trk % NTRK][k & 3];
-                *x = (uint8_t)clampi((int32_t)(*x & 127u) + e, 0, 127);
+                *x = (uint8_t)(k == 2 ? clampi((int32_t)(*x & 127u) + e, 0, 127) : clampi((int32_t)*x + e, 0, 254));
                 trk_edited[seq_trk % NTRK] = 1;
                 rain_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_REVB && !layer && !SMK_PAD_HELD) {   /* (RAIN 58) */
@@ -3463,7 +3509,10 @@ static void app_main(void)
                 dirty_steps = 1;
             } else if (p >= 0) {
                 int32_t step = PDEF[p].max >= 100 ? 2 : 1;
-                set_param((uint32_t)p, (int32_t)ed_patch((uint32_t)p)->v[p] + e * step);
+                if (env_fine_i((uint32_t)p) >= 0)   /* (RAIN 70) a half step a click (was 2 whole ones: 4x finer) */
+                    env_t2_set(ed_patch((uint32_t)p), (uint32_t)p, (int32_t)env_t2(ed_patch((uint32_t)p), (uint32_t)p) + e);
+                else if (p == P_KEYTRK) keytrk_set(ed_patch((uint32_t)p), keytrk_of(ed_patch((uint32_t)p)) + e * 2);   /* (RAIN 70) */
+                else set_param((uint32_t)p, (int32_t)ed_patch((uint32_t)p)->v[p] + e * step);
                 auto_rec((uint32_t)p);
                 if (p == P_MODE || p == P_FTYPE || p == P_ARP_MODE || p >= P_CHO_RATE) dirty_tags = 1;
                 dirty_hdr = 1;

@@ -3,6 +3,18 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain70 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Finer envelope times: AMP ENV and FILTER ENV attack, decay and release now move a half step a click, about 4 %
+  (was two whole steps, about 16 %); the half steps live in the sound's last spare byte. AUX ENV the same.
+- KEY TRK (FILTER) is bipolar: -100 .. +100 %. Saved sounds keep their positive amount until it is turned.
+- SELECT pressed goes one page back in the round of EDIT, ENV, LFO and FX (on GLOBAL, OUTPUT and CHANNELS it keeps its
+  own job).
+- The buttons' dim glow brighter again, about twice rain63's, now without the processor waiting for it: every third
+  scan a glowing LED is lit for the whole scan (~300 Hz) plus the short pulse.
+
 ## 3.5-rain69 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

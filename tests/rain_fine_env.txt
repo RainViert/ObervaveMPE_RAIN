@@ -1,0 +1,68 @@
+# (RAIN 70) AMP ENV DECAY a half step a click (was 2 whole steps); FILTER KEY TRK bipolar: turned down past 0 to -;
+# SELECT pressed: one page back (AMP ENV <- FILTER ENV)
+3000 btn 4
+3200 enc 3 1
+3300 shot
+3500 btn 6
+3600 btn 6
+3700 btn 6
+3800 btn 6
+3900 btn 6
+3950 btn 6
+4100 shot
+4200 enc 4 -1
+4230 enc 4 -1
+4260 enc 4 -1
+4290 enc 4 -1
+4320 enc 4 -1
+4350 enc 4 -1
+4380 enc 4 -1
+4410 enc 4 -1
+4440 enc 4 -1
+4470 enc 4 -1
+4500 enc 4 -1
+4530 enc 4 -1
+4560 enc 4 -1
+4590 enc 4 -1
+4620 enc 4 -1
+4650 enc 4 -1
+4680 enc 4 -1
+4710 enc 4 -1
+4740 enc 4 -1
+4770 enc 4 -1
+4800 enc 4 -1
+4830 enc 4 -1
+4860 enc 4 -1
+4890 enc 4 -1
+4920 enc 4 -1
+4950 enc 4 -1
+4980 enc 4 -1
+5010 enc 4 -1
+5040 enc 4 -1
+5070 enc 4 -1
+5100 enc 4 -1
+5130 enc 4 -1
+5160 enc 4 -1
+5190 enc 4 -1
+5220 enc 4 -1
+5250 enc 4 -1
+5280 enc 4 -1
+5310 enc 4 -1
+5340 enc 4 -1
+5370 enc 4 -1
+5400 enc 4 -1
+5430 enc 4 -1
+5460 enc 4 -1
+5490 enc 4 -1
+5520 enc 4 -1
+5550 enc 4 -1
+5580 enc 4 -1
+5610 enc 4 -1
+5640 enc 4 -1
+5670 enc 4 -1
+5800 shot
+6000 btn 4
+6200 btn 4
+6400 btn 3
+6600 shot
+6900 end
