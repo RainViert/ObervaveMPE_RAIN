@@ -63,6 +63,7 @@ static void c1_diag_step(uint32_t n);
 #if BOARD_SMK37
 #include "smk_input.h"                          /* keys with velocity, buttons, 8 encoders, LEDs, pads, faders, wheels */
 static void fm1_led_key_glow(uint32_t id, int on) { (void)id; (void)on; }   /* (no key LEDs: the pads glow) */
+static void fm1_led_key_bg(uint32_t id, int on) { (void)id; (void)on; }
 #else
 #define FM1_SETTLE_US 100u                      /* the boot scan (OCT- for the rescue): 10 us read no key on an FM-1, the tick waits 100 too */
 #include "fm1_input.h"
@@ -74,6 +75,16 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
             if (FM1_KEYMAP[r][p] == (int8_t)id) {
                 if (on) fm1_led_dim[p] |= (uint8_t)(1u << r);
                 else fm1_led_dim[p] &= (uint8_t)~(1u << r);
+            }
+}
+static void fm1_led_key_bg(uint32_t id, int on)   /* (RAIN 73) the backlight layer: unlit buttons readable */
+{
+    uint32_t p, r;
+    for (p = 0; p < FM1_NCOL; p++)
+        for (r = 1; r < 5u; r++)
+            if (FM1_KEYMAP[r][p] == (int8_t)id) {
+                if (on) fm1_led_bg[p] |= (uint8_t)(1u << r);
+                else fm1_led_bg[p] &= (uint8_t)~(1u << r);
             }
 }
 #endif
