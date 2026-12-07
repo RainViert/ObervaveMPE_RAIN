@@ -176,6 +176,7 @@ typedef struct {
 } dly_t;
 static dly_t dly1 = {&dl}, dly2 = {&dr};
 static volatile uint32_t ctl_dly_pp;            /* (RAIN 66) DELAY 1's MODE (0..3) */
+static volatile int32_t ctl_dtime_mod;          /* (RAIN 69) the MATRIX on DELAY 1's TIME, Q15 (+-100 % = x0 .. x2; the engine) */
 static uint32_t fx_lat;                         /* (RAIN 17) frames the effects run behind (the second core: one block)
                                                  * taken off the delays' times and the chorus' base, so they sound as before */
 static uint32_t fx_has_d1 = 1, fx_has_d2 = 1;   /* (RAIN 5) a track sends into it (the engine sets them per block) */
@@ -230,6 +231,8 @@ static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t m
     }
     samples = ms ? (ms * (FS / 100u) / 10u) >> d->sh   /* (RAIN 2) a time of its own */
                  : (quarter * DDIV_NUM[div % NDDIV] / DDIV_DEN[div % NDDIV]) >> d->sh;   /* in the line's entries */
+    if (d == &dly1 && ctl_dtime_mod)            /* (RAIN 69) the MATRIX on DELAY 1's TIME: x0 .. x2 (the glide makes it a tape's) */
+        samples = (uint32_t)(((uint64_t)samples * (uint32_t)(32768 + clampi(ctl_dtime_mod, -32000, 32767))) >> 15);
     if (fx_lat && samples > (fx_lat >> d->sh) + 64u) samples -= fx_lat >> d->sh;   /* (RAIN 17) */
     if (samples > mx) samples = mx;
     if (samples < 64u) samples = 64u;
@@ -564,6 +567,20 @@ static inline __attribute__((always_inline)) int32_t rev_read(dly_t *d)
     return ((ra * ta) >> 15) + ((rb * tb) >> 15);
 }
 
+/* (RAIN 69) the time changes as on a band echo: the head glides to the new place (~0.2 s), as fast as it has
+ * to go (the repeats sing down when the time grows, up when it shrinks), never faster than 0.75 entries a step
+ * (was a fixed half entry a sample: a straight line, the same small bend for any change) */
+static inline void dly_glide(dly_t *d, uint32_t sh)
+{
+    int64_t diff = (int64_t)d->time - (int64_t)d->cur, st;
+    if (!diff) return;
+    if (diff > -256 && diff < 256) { d->cur = d->time; return; }
+    st = diff >> (13 - sh);
+    if (st > (3 << 14)) st = 3 << 14;
+    if (st < -(3 << 14)) st = -(3 << 14);
+    if (!st) st = diff > 0 ? 1 : -1;
+    d->cur = (uint32_t)((int64_t)d->cur + st);
+}
 /* (RAIN 66) TAPE: the read head wanders (wow ~0.6 Hz, +-0.2 %; flutter ~6 Hz, +-0.05 %), the feedback saturates sooner */
 static inline int32_t tri_s(uint32_t ph) { int32_t t = (int32_t)(ph >> 16); return (t < 32768 ? t : 65535 - t) * 2 - 32767; }
 static inline int32_t tape_pos(dly_t *d, uint32_t cur, uint32_t steps)
@@ -599,8 +616,7 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
         return (((w * d->mix) >> 8) * 23170) >> 15;
     }
     if (!d->sh) {
-        if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
-        else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+        dly_glide(d, 0);
         w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, 1u) : (int32_t)d->cur);
         d->lp += ((w - d->lp) * d->tk) >> 8;
         dline_write(d->ln, d->pp == 2u ? tape_sat(in + ((d->lp * d->fb) >> 15)) : soft16(in + ((d->lp * d->fb) >> 15)));
@@ -610,8 +626,7 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
         if ((d->n & m) == m) {
             int32_t tk = d->tk << d->sh;
             if (tk > 256) tk = 256;
-            if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
-            else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+            dly_glide(d, d->sh);
             if (d->cur < (2u << 16)) d->cur = 2u << 16;
             w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, m + 1u) : (int32_t)d->cur);
             d->lp += ((w - d->lp) * tk) >> 8;
@@ -630,8 +645,7 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
 {
     int32_t wl, wr;
     if (!d->sh) {
-        if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
-        else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+        dly_glide(d, 0);
         wl = dline_read_q16(&d->hl, (int32_t)d->cur);
         wr = dline_read_q16(&d->hr, (int32_t)d->cur);
         d->lp += ((wr - d->lp) * d->tk) >> 8;
@@ -645,8 +659,7 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
         if ((d->n & m) == m) {
             int32_t tk = d->tk << d->sh;
             if (tk > 256) tk = 256;
-            if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
-            else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+            dly_glide(d, d->sh);
             if (d->cur < (2u << 16)) d->cur = 2u << 16;
             wl = dline_read_q16(&d->hl, (int32_t)d->cur);
             wr = dline_read_q16(&d->hr, (int32_t)d->cur);

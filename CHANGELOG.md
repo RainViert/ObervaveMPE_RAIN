@@ -3,6 +3,19 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain69 – 2026-12-07
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- MATRIX SOURCE order: OFF, VELO, KEY, PRESS, A-ENV, F-ENV, AUX ENV, LFO 1, LFO 2, SLIDE, WHEEL, CC 74 (new: the last
+  CC 74 that came in, not an MPE member's), RAND.
+- MATRIX DEST order: OFF, PITCH, O1 PITCH, O1 PW (new), O2 PITCH, O2 PW (new), CUTOFF, RESO, LEVEL, PAN, NOISE, REV
+  SND, DLY1 SND, DLY TIME (new: DELAY 1's time, +-100 % = x0 .. x2), DLY2 SND, O1 LVL, O2 LVL, X-MOD, PW 1+2 (the old
+  PW, both). Saved matrices keep their sources and destinations.
+- The delays' time changes like a band echo: the head glides to the new time (~0.2 s), as fast as it has to, so the
+  repeats already in the delay sing down when the time grows and up when it shrinks (was a small fixed bend). With
+  LFO > DLY TIME in the matrix: tape warble.
+
 ## 3.5-rain68 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
