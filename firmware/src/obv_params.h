@@ -53,7 +53,10 @@ enum { LP_SYNC, LP_FREE, LP_SPREAD };
 enum { TO_O1, TO_O2, TO_BOTH };
 enum { A_OFF, A_UP, A_DOWN, A_UPDN, A_RND, A_PLAY, NARPMODE };
 enum { D_4, D_8, D_8T, D_16, D_16T, D_32, D_32T, NDIV };
-enum { DD_16, DD_8T, DD_8, DD_8D, DD_4, DD_4D, DD_2, DD_2D, DD_1, NDDIV };   /* the delay's note values (RAIN: + 1/2., 1/1) */
+enum { DD_16, DD_8T, DD_8, DD_8D, DD_4, DD_4D, DD_2, DD_2D, DD_1, DD_32, DD_16T, DD_4T, DD_2T, NDDIV };   /* the delay's note values
+                                                 * (RAIN: + 1/2., 1/1; RAIN 66: + 1/32, 1/16T, 1/4T, 1/2T, at the end: saved ones keep theirs) */
+/* (RAIN 66) the SYNC knob's values, in time order (the user's list; 1/8. and 1/4. stay for what was saved, not offered) */
+static const uint8_t DDIV_ORD[11] = {DD_32, DD_16T, DD_16, DD_8T, DD_8, DD_4T, DD_4, DD_2T, DD_2, DD_2D, DD_1};
 
 typedef struct {
     const char *name;                           /* 8 characters at most (the knob label) */
@@ -134,8 +137,18 @@ static const char *const TO_NAME[3] = {"OSC1", "OSC2", "BOTH"};
 static const char *const ARP_NAME[NARPMODE] = {"OFF", "UP", "DOWN", "UP/DN", "RANDOM", "PLAYED"};
 static const char *const DIV_NAME[NDIV] = {"1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32", "1/32T"};
 static const uint8_t DIV_PER_QUARTER[NDIV] = {1, 2, 3, 4, 6, 8, 12};
-static const char *const DDIV_NAME[NDDIV] = {"1/16", "1/8T", "1/8", "1/8.", "1/4", "1/4.", "1/2", "1/2.", "1/1"};
-static const uint8_t DDIV_NUM[NDDIV] = {1, 1, 1, 3, 1, 3, 2, 3, 4}, DDIV_DEN[NDDIV] = {4, 3, 2, 4, 1, 2, 1, 1, 1};   /* of a quarter */
+static const char *const DDIV_NAME[NDDIV] = {"1/16", "1/8T", "1/8", "1/8.", "1/4", "1/4.", "1/2", "3/4", "1/1", "1/32", "1/16T", "1/4T", "1/2T"};
+static const uint8_t DDIV_NUM[NDDIV] = {1, 1, 1, 3, 1, 3, 2, 3, 4, 1, 1, 2, 4}, DDIV_DEN[NDDIV] = {4, 3, 2, 4, 1, 2, 1, 1, 1, 8, 6, 3, 3};   /* of a quarter */
+static uint32_t ddiv_step(uint32_t d, int32_t s)   /* (RAIN 66) the next / previous SYNC value in time order */
+{
+    uint32_t i, best = d % NDDIV;
+    for (i = 0; i < 11u; i++) {
+        uint32_t c = DDIV_ORD[s > 0 ? i : 10u - i];
+        uint32_t a = (uint32_t)DDIV_NUM[c] * DDIV_DEN[d % NDDIV], b = (uint32_t)DDIV_NUM[d % NDDIV] * DDIV_DEN[c];
+        if (s > 0 ? a > b : a < b) return c;
+    }
+    return best;
+}
 
 /* the pages: four knobs each (-1 = no knob) */
 typedef struct { const char *title; int8_t p[4]; } page_t;
@@ -164,8 +177,8 @@ static const page_t PAGE[NPAGE] = {
     [PG_ARP] = {"ARP", {P_ARP_MODE, P_ARP_DIV, P_ARP_OCT, P_ARP_GATE}},
     [PG_PHASER] = {"PHASER", {P_CHO_RATE, P_CHO_DEPTH, P_CHO_MIX, -1}},   /* (RAIN 65) the chorus' three, a phaser's now */
     [PG_PHAB] = {"PHASER +", {-1, -1, -1, -1}},   /* (RAIN 65) TYPE 90 / MOOG 12, FEEDBACK: the settings' */
-    [PG_DELAY] = {"DELAY", {P_DLY_TIME, P_DLY_FB, P_DLY_TONE, P_DLY_MIX}},
-    [PG_DELAY2] = {"DELAY +", {-1, -1, -1, -1}},   /* (RAIN) RATE: the settings', drawn by hand */
+    [PG_DELAY] = {"DELAY 1", {-1, P_DLY_FB, P_DLY_TONE, P_DLY_MIX}},   /* (RAIN 66) TIME in seconds, FEEDBACK, TONE, MIX: drawn by hand */
+    [PG_DELAY2] = {"DELAY 1 +", {-1, -1, -1, -1}},   /* (RAIN 66) TIME/SYNC, SYNC, MODE, RATE: the settings', drawn by hand */
     [PG_DLY2] = {"DELAY 2", {-1, -1, -1, -1}},     /* (RAIN 3) the second delay: the settings', drawn by hand */
     [PG_DLY2P] = {"DELAY 2 +", {-1, -1, -1, -1}},
     [PG_MPE] = {"MPE", {-1, -1, -1, -1}},       /* (RAIN) MPE, PRESSURE, AMOUNT, SLIDE: the settings' */

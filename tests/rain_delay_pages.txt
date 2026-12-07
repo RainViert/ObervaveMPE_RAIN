@@ -1,0 +1,20 @@
+# (RAIN 66) the delays' pages: DELAY 1 (TIME s, FEEDBACK, TONE, MIX), DELAY 1 + (TIME/SYNC, SYNC, MODE, RATE): SYNC 1/4,
+# MODE TAPE; DELAY 2 + MODE PINGPONG; a note through both
+3000 midi 0xC0 12 0
+3100 btn 2
+3200 btn 2
+3300 btn 2
+3500 shot
+3600 btn 2
+3700 enc 3 1
+3750 enc 3 1
+3800 enc 4 1
+3850 enc 4 1
+3900 shot
+4000 btn 2
+4100 btn 2
+4200 enc 4 1
+4300 shot
+5000 midi 0x90 60 120
+5100 midi 0x80 60 0
+9000 end

@@ -161,21 +161,25 @@ static volatile uint32_t ctl_dly_ms;            /* (RAIN 2) 0: the note value of
  * patch's numbers as before, DELAY 2 the settings' (ctl_d2_*), fed by its own sends; both returns in the middle */
 typedef struct {
     line_t *ln;
-    int32_t time, cur, lp, fb, tk, mix;         /* time, cur Q16 entries (cur slews like a tape); tk the tone's one-pole */
+    uint32_t time, cur;                         /* Q16 entries (cur slews like a tape; RAIN 66: unsigned, the lines are longer
+                                                 * than 32768 since rain56: a slew across 743 ms wrapped the long way round) */
+    int32_t lp, fb, tk, mix;                    /* tk the tone's one-pole */
     uint32_t sh, n, active;                     /* the rate in use; samples into the current entry */
     int32_t acc, y0, y1;
-    uint32_t pp;                                /* (RAIN 4) DELAY 1: ping-pong on its line's two halves; (RAIN 13) DELAY 2:
-                                                 * reverse (two heads read the last stretch backwards, crossfaded) */
+    uint32_t pp;                                /* (RAIN 66) the MODE: 0 MONO, 1 PINGPONG (on its line's two halves, hl hr),
+                                                 * 2 TAPE (wow, flutter, saturation), 3 REVERSE (two heads read the last
+                                                 * stretch backwards, crossfaded). Was: D1 ping-pong, D2 reverse */
+    line_t hl, hr;                              /* (RAIN 66) the halves, for the ping-pong */
+    uint32_t wph, fph;                          /* (RAIN 66) TAPE: wow and flutter */
     int32_t rk, inv;                            /* (RAIN 13) reverse: the heads' place in the stretch, 2^30 / its length */
     int32_t lpr, y0r, y1r;
 } dly_t;
 static dly_t dly1 = {&dl}, dly2 = {&dr};
-static line_t ppl, ppr;                         /* (RAIN 4) the halves of DELAY 1's line, for the ping-pong */
-static volatile uint32_t ctl_dly_pp;
+static volatile uint32_t ctl_dly_pp;            /* (RAIN 66) DELAY 1's MODE (0..3) */
 static uint32_t fx_lat;                         /* (RAIN 17) frames the effects run behind (the second core: one block)
                                                  * taken off the delays' times and the chorus' base, so they sound as before */
 static uint32_t fx_has_d1 = 1, fx_has_d2 = 1;   /* (RAIN 5) a track sends into it (the engine sets them per block) */
-static volatile uint32_t ctl_d2_rev;            /* (RAIN 13) DELAY 2 reverse */
+static volatile uint32_t ctl_d2_rev;            /* (RAIN 13) DELAY 2 reverse; (RAIN 66) its MODE (0..3) */
 static volatile uint32_t ctl_d2_div = 3, ctl_d2_fb = 60, ctl_d2_tone = 90, ctl_d2_mix, ctl_d2_sh, ctl_d2_ms;   /* (mix 0 until the
                                                  * settings: the sound starts before fx_init, so must every delay) */
 static uint32_t fx_ready;                       /* (RAIN 5) fx_init done: the lines exist (rain4 crashed at boot without it) */
@@ -192,8 +196,12 @@ static void fx_init(void)
     dline_init(&rv_ap3, RVR(908) + 16u); dline_init(&rv_d3, RVR(4217)); dline_init(&rv_ap4, RVR(2656)); dline_init(&rv_d4, RVR(3163));
     rv_rate(fx_lat ? 1u : 2u);
     dly1.cur = dly1.time = dly2.cur = dly2.time = 11025 << 16;
-    ppl.b = dl.b; ppl.len = ppl.n = DL1_N / 2u; ppl.w = 0;   /* (RAIN 56/57: 525 ms a side) */
-    ppr.b = dl.b + DL1_N / 2u; ppr.len = ppr.n = DL1_N / 2u; ppr.w = 0;
+    {   dly_t *ds[2] = {&dly1, &dly2}; uint32_t j;   /* (RAIN 66) each delay its halves, for the ping-pong */
+        for (j = 0; j < 2u; j++) {
+            line_t *l = ds[j]->ln;
+            ds[j]->hl.b = l->b; ds[j]->hl.len = ds[j]->hl.n = l->len / 2u; ds[j]->hl.w = 0;
+            ds[j]->hr.b = l->b + l->len / 2u; ds[j]->hr.len = ds[j]->hr.n = l->len / 2u; ds[j]->hr.w = 0;
+        } }
     fx_ready = 1;
 }
 
@@ -207,7 +215,7 @@ static inline int32_t wet_q8(int32_t v)
 
 static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t mv, uint32_t sh, uint32_t ms, uint32_t quarter, uint32_t pp, uint32_t fed)
 {
-    uint32_t samples, mx = (pp ? d->ln->len / 2u : d->ln->len) - 4u;
+    uint32_t samples, mx = (pp == 1u || pp == 3u ? d->ln->len / 2u : d->ln->len) - 4u;   /* (RAIN 66) ping-pong, reverse: half */
     if (!fx_ready) { d->active = 0; return; }   /* (RAIN 5) no line yet */
     d->mix = wet_q8(mv);                        /* (RAIN 11) wet up to 1.4 of the dry (Q8), was 0.7 */
     d->fb = fbv * 250;                          /* up to 0.97 */
@@ -216,17 +224,18 @@ static void dly_setup(dly_t *d, uint32_t div, int32_t fbv, int32_t tv, int32_t m
         uint32_t i;
         d->sh = sh & 7u; d->pp = pp;
         for (i = 0; i < d->ln->len; i++) d->ln->b[i] = 0;
+        d->hl.w = d->hr.w = 0;
         d->n = 0; d->acc = d->lp = d->y0 = d->y1 = d->lpr = d->y0r = d->y1r = 0; d->rk = 0;
-        d->cur = -1;                            /* (below: straight to the time, the line is empty: no tape slew) */
+        d->cur = 0;                             /* (below: straight to the time, the line is empty: no tape slew) */
     }
     samples = ms ? (ms * (FS / 100u) / 10u) >> d->sh   /* (RAIN 2) a time of its own */
                  : (quarter * DDIV_NUM[div % NDDIV] / DDIV_DEN[div % NDDIV]) >> d->sh;   /* in the line's entries */
     if (fx_lat && samples > (fx_lat >> d->sh) + 64u) samples -= fx_lat >> d->sh;   /* (RAIN 17) */
     if (samples > mx) samples = mx;
     if (samples < 64u) samples = 64u;
-    d->time = (int32_t)(samples << 16);
+    d->time = samples << 16;
     d->inv = (int32_t)((1u << 30) / samples);   /* (RAIN 13) for the reverse's crossfade */
-    if (d->cur < 0) d->cur = d->time;
+    if (!d->cur) d->cur = d->time;
     if (d->mix && fed) d->active = 12u * FS; else if (d->active > HALF_FRAMES) d->active -= HALF_FRAMES; else d->active = 0;
 }
 
@@ -304,8 +313,8 @@ static void fx_block(const patch_t *p, uint32_t quarter)
         rev_damp_k = 32768 - (int32_t)r;
     }
     rev_pre_n = 1u + (uint32_t)p->v[P_REV_PRE] * (rv_spring ? 41u : 41u / rv_div);   /* (RAIN 58: the spring at the full rate) */
-    dly_setup(&dly1, div, p->v[P_DLY_FB], p->v[P_DLY_TONE], p->v[P_DLY_MIX], ctl_dly_sh, ctl_dly_ms, quarter, ctl_dly_pp ? 1u : 0u, fx_has_d1);
-    dly_setup(&dly2, ctl_d2_div, (int32_t)ctl_d2_fb, (int32_t)ctl_d2_tone, (int32_t)ctl_d2_mix, ctl_d2_sh, ctl_d2_ms, quarter, ctl_d2_rev ? 1u : 0u, fx_has_d2);
+    dly_setup(&dly1, div, p->v[P_DLY_FB], p->v[P_DLY_TONE], p->v[P_DLY_MIX], ctl_dly_sh, ctl_dly_ms, quarter, ctl_dly_pp & 3u, fx_has_d1);
+    dly_setup(&dly2, ctl_d2_div, (int32_t)ctl_d2_fb, (int32_t)ctl_d2_tone, (int32_t)ctl_d2_mix, ctl_d2_sh, ctl_d2_ms, quarter, ctl_d2_rev & 3u, fx_has_d2);
     if (rev_mix) rev_active = 24u * FS; else if (rev_active > HALF_FRAMES) rev_active -= HALF_FRAMES; else rev_active = 0;
 }
 
@@ -543,7 +552,7 @@ static void master_process(int32_t *out, uint32_t n)
  * sum to one: no click where a head jumps back. The line holds 2L (so the reverse has half the time) */
 static inline __attribute__((always_inline)) int32_t rev_read(dly_t *d)
 {
-    int32_t L = d->time >> 16, k = d->rk, kb, ta, tb, ra, rb;
+    int32_t L = (int32_t)(d->time >> 16), k = d->rk, kb, ta, tb, ra, rb;
     if (k >= L) k = 0;
     kb = k + (L >> 1);
     if (kb >= L) kb -= L;
@@ -555,10 +564,22 @@ static inline __attribute__((always_inline)) int32_t rev_read(dly_t *d)
     return ((ra * ta) >> 15) + ((rb * tb) >> 15);
 }
 
+/* (RAIN 66) TAPE: the read head wanders (wow ~0.6 Hz, +-0.2 %; flutter ~6 Hz, +-0.05 %), the feedback saturates sooner */
+static inline int32_t tri_s(uint32_t ph) { int32_t t = (int32_t)(ph >> 16); return (t < 32768 ? t : 65535 - t) * 2 - 32767; }
+static inline int32_t tape_pos(dly_t *d, uint32_t cur, uint32_t steps)
+{
+    int64_t p, top = (int64_t)(d->ln->len - 3u) << 16;
+    d->wph += 58435u * steps; d->fph += 584351u * steps;
+    p = (int64_t)cur + ((((int64_t)tri_s(d->wph) * (d->time >> 9)) >> 15) + (((int64_t)tri_s(d->fph) * (d->time >> 11)) >> 15));
+    if (p < (2 << 16)) p = 2 << 16;
+    if (p > top) p = top;
+    return (int32_t)(uint32_t)p;
+}
+static inline int32_t tape_sat(int32_t x) { return (soft16(x + (x >> 1)) * 2) / 3; }
 static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t in)
 {
     int32_t w;
-    if (d->pp) {                                /* (RAIN 13) DELAY 2 reverse (DELAY 1's pp is the ping-pong: not here) */
+    if (d->pp == 3u) {                          /* (RAIN 13) reverse (RAIN 66: either delay) */
         if (!d->sh) w = rev_read(d), d->lp += ((w - d->lp) * d->tk) >> 8, dline_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
         else {
             uint32_t m = (1u << d->sh) - 1u;
@@ -578,23 +599,23 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
         return (((w * d->mix) >> 8) * 23170) >> 15;
     }
     if (!d->sh) {
-        if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
-        else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-        w = dline_read_q16(d->ln, d->cur);
+        if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
+        else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+        w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, 1u) : (int32_t)d->cur);
         d->lp += ((w - d->lp) * d->tk) >> 8;
-        dline_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
+        dline_write(d->ln, d->pp == 2u ? tape_sat(in + ((d->lp * d->fb) >> 15)) : soft16(in + ((d->lp * d->fb) >> 15)));
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         d->acc += in;
         if ((d->n & m) == m) {
             int32_t tk = d->tk << d->sh;
             if (tk > 256) tk = 256;
-            if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
-            else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-            if (d->cur < (2 << 16)) d->cur = 2 << 16;
-            w = dline_read_q16(d->ln, d->cur);
+            if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
+            else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+            if (d->cur < (2u << 16)) d->cur = 2u << 16;
+            w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, m + 1u) : (int32_t)d->cur);
             d->lp += ((w - d->lp) * tk) >> 8;
-            dline_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+            dline_write(d->ln, d->pp == 2u ? tape_sat((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)) : soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
             d->acc = 0;
             d->y0 = d->y1; d->y1 = w;
         }
@@ -609,14 +630,14 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
 {
     int32_t wl, wr;
     if (!d->sh) {
-        if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
-        else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-        wl = dline_read_q16(&ppl, d->cur);
-        wr = dline_read_q16(&ppr, d->cur);
+        if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
+        else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+        wl = dline_read_q16(&d->hl, (int32_t)d->cur);
+        wr = dline_read_q16(&d->hr, (int32_t)d->cur);
         d->lp += ((wr - d->lp) * d->tk) >> 8;
         d->lpr += ((wl - d->lpr) * d->tk) >> 8;
-        dline_write(&ppl, soft16(in + ((d->lp * d->fb) >> 15)));
-        dline_write(&ppr, soft16((d->lpr * d->fb) >> 15));
+        dline_write(&d->hl, soft16(in + ((d->lp * d->fb) >> 15)));
+        dline_write(&d->hr, soft16((d->lpr * d->fb) >> 15));
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         int32_t f;
@@ -624,15 +645,15 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
         if ((d->n & m) == m) {
             int32_t tk = d->tk << d->sh;
             if (tk > 256) tk = 256;
-            if (d->cur < d->time) { d->cur += 1 << 15; if (d->cur > d->time) d->cur = d->time; }
-            else if (d->cur > d->time) { d->cur -= 1 << 15; if (d->cur < d->time) d->cur = d->time; }
-            if (d->cur < (2 << 16)) d->cur = 2 << 16;
-            wl = dline_read_q16(&ppl, d->cur);
-            wr = dline_read_q16(&ppr, d->cur);
+            if (d->cur < d->time) { d->cur += 1u << 15; if (d->cur > d->time) d->cur = d->time; }
+            else if (d->cur > d->time) { d->cur -= 1u << 15; if (d->cur < d->time) d->cur = d->time; }
+            if (d->cur < (2u << 16)) d->cur = 2u << 16;
+            wl = dline_read_q16(&d->hl, (int32_t)d->cur);
+            wr = dline_read_q16(&d->hr, (int32_t)d->cur);
             d->lp += ((wr - d->lp) * tk) >> 8;
             d->lpr += ((wl - d->lpr) * tk) >> 8;
-            dline_write(&ppl, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
-            dline_write(&ppr, soft16((d->lpr * d->fb) >> 15));
+            dline_write(&d->hl, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+            dline_write(&d->hr, soft16((d->lpr * d->fb) >> 15));
             d->acc = 0;
             d->y0 = d->y1; d->y1 = wl;
             d->y0r = d->y1r; d->y1r = wr;
@@ -661,9 +682,10 @@ static void fx_process(int32_t *out, const int32_t *cs, const int32_t *ds, const
             l += (line_read_q16(&cho, bl) * cm) >> 8;
             r += (line_read_q16(&cho, br) * cm) >> 8;
         }
-        if (do_d1 && dly1.pp) { int32_t wl, wr; dly_run_pp(&dly1, ds[i], &wl, &wr); l += wl; r += wr; }
+        if (do_d1 && dly1.pp == 1u) { int32_t wl, wr; dly_run_pp(&dly1, ds[i], &wl, &wr); l += wl; r += wr; }
         else if (do_d1) { int32_t w = dly_run(&dly1, ds[i]); l += w; r += w; }
-        if (do_d2) { int32_t w = dly_run(&dly2, ds2[i]); l += w; r += w; }
+        if (do_d2 && dly2.pp == 1u) { int32_t wl, wr; dly_run_pp(&dly2, ds2[i], &wl, &wr); l += wl; r += wr; }   /* (RAIN 66) */
+        else if (do_d2) { int32_t w = dly_run(&dly2, ds2[i]); l += w; r += w; }
         if (do_rev) {
             if (rv_spring) {                    /* (RAIN 58) the spring; (RAIN 63) the reverse */
                 int32_t yl, yr;
