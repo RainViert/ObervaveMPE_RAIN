@@ -1,0 +1,20 @@
+# (RAIN 67) MIXER rows: HOME again steps LEVEL PAN REVERB DELAY 1 DELAY 2 PHASER DRIVE MASTER
+3000 btn 8
+3200 btn 8
+3400 shot
+3500 btn 8
+3700 shot
+3800 btn 8
+4000 shot
+4100 btn 8
+4300 shot
+4400 btn 8
+4600 shot
+4700 btn 8
+4900 shot
+5000 btn 8
+5200 shot
+5300 btn 8
+5500 shot
+5600 btn 8
+5800 end
