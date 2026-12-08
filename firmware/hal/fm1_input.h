@@ -109,8 +109,13 @@ static uint8_t fm1_led[FM1_NCOL];
                                   * (~180 Hz), ~1/5 of a lit LED; a glowing one stays brighter (~0.4) */
 #endif
 #ifndef FM1_GLOW_EVERY
-#define FM1_GLOW_EVERY 2u        /* (RAIN 82: 2, ~0.5; the audio's load had dimmed it again) (RAIN 70) and every 3rd frame (~300 Hz) a glowing LED is lit the whole tick: ~0.39 of a lit
+#define FM1_GLOW_EVERY 3u        /* (RAIN 83: FM1_GLOW_NUM of FM1_GLOW_DEN scans now; rain82's 1 in 2 too bright) (RAIN 70) and every 3rd frame (~300 Hz) a glowing LED is lit the whole tick: ~0.39 of a lit
                                   * one (rain63 ~0.17), no time waited for; the user: "only the unlit ones brighter" */
+#endif
+#ifndef FM1_GLOW_NUM
+#define FM1_GLOW_NUM 3u          /* (RAIN 83) a glowing LED lit 3 scans of 7 (~0.45 of a lit one): between rain70's 1 of 3 and
+                                  * rain82's 1 of 2 */
+#define FM1_GLOW_DEN 7u
 #endif
 #define FM1__NS_T(ns) (((uint32_t)(ns) * FM1_TICKS_PER_US + 500u) / 1000u)   /* ns -> TIMER4 ticks */
 static uint8_t fm1_led_dim[FM1_NCOL];   /* same layout as fm1_led: the glow */
@@ -300,7 +305,7 @@ static void fm1_input_tick(void)
 {
     uint32_t p = fm1__tick_col, n = p + 1u == FM1_NCOL ? 0u : p + 1u, i;
     uint32_t w = 0xFFFFu ^ (1u << n) ^ (n < 2u ? 1u << (11u + n) : 0u);
-    uint32_t boost = fm1_in.frames % FM1_GLOW_EVERY == 0u;   /* (RAIN 70) */
+    uint32_t boost = (fm1_in.frames * FM1_GLOW_NUM) % FM1_GLOW_DEN < FM1_GLOW_NUM;   /* (RAIN 70; RAIN 83: 3 of 7, spread) */
     uint32_t bgb = fm1_in.frames % FM1_BG_EVERY == 1u;   /* (RAIN 73) the backlight: lit one scan in FM1_BG_EVERY */
     uint32_t lit = fm1_led[p] | (boost ? fm1_led_dim[p] : 0u) | (bgb ? fm1_led_bg[p] : 0u), a = fm1_led_dim[p] & ~lit, b = fm1_led_bg[p] & ~lit & ~a;
     uint32_t ta = a ? FM1__NS_T(FM1_GLOW_NS) : 0u, tb = b ? FM1__NS_T(fm1_led_bg_ns) : 0u;
