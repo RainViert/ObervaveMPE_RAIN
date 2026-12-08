@@ -38,28 +38,37 @@ static void app_audio(int32_t *out, uint32_t n)
     engine_audio(out, n);
 #ifndef OBV_HOST
     ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-    {   /* (RAIN 81) the load guard, ahead of time: it learns what the block costs without a voice (the effects: base)
-         * and what one voice adds (per_v: quick to rise, slow to fall: the heaviest sound lately counts), and lets
-         * only as many sound as fit into 85 % of the block (RAIN 82: was 75). So a chord struck while the last one still rings out
-         * takes the released voices instead of piling up (rain75's guard waited for 80 % first: peaks over 5500 us).
-         * Over 92 % all the same (a sound heavier than learnt): one voice fewer at once, as before. (RAIN 82) HQ
-         * switched: a voice's cost guessed anew at once (off ~0.55, on ~1.8), learnt from there */
-        static uint32_t base = 1500u, per_v = 200u, up, hq_was;
-        uint32_t budget = n * 1000000u / FS, act = 0, v, us = ui_render_us, vmin = ctl_hq ? 4u : 6u, lim;
+    {   /* (RAIN 85) the load guard, from what it measures: a voice's cost (pv: core 0's ticks on voices / the voice-steps,
+         * quick to rise, slow to fall: the heaviest sound lately counts), core 1's effects (fx: what core 1 took,
+         * core 0's voices + its wait, less core 1's voices), the rest of core 0 (o0: mixer, phaser, output, master).
+         * Two cores share the voices (rain84), so a half takes ~ o0 + (fx + N pv) / 2 (fx alone when it is the
+         * larger); one core: o0 + fx + N pv. N is what fits into 85 % (rain81-84 guessed a voice from the whole
+         * half's time: with core 1's effects running beside core 0's voices the voices looked nearly free, and 8
+         * voices went through). Over 92 % anyway: one voice fewer at once */
+        static uint32_t pv = 300u, fx = 1500u, o0 = 400u, up;
+        uint32_t budget = n * 1000000u / FS, act = 0, v, us = ui_render_us, vmin = 3u, lim, B = budget * 85u / 100u;
+        uint32_t steps = n / CTL, vt = lg_vox_t / FM1_TICKS_PER_US, wt = lg_wait_t / FM1_TICKS_PER_US, vn = lg_vox_n, c1n = lg_c1_n;
+        lg_vox_t = lg_vox_n = lg_wait_t = lg_c1_n = 0;
         for (v = 0; v < NV; v++) act += vc[v].ae.stage != E_IDLE;
-        if (ctl_hq != hq_was) { per_v = ctl_hq ? per_v * 9u / 5u : per_v * 11u / 20u; hq_was = ctl_hq; up = 1000u; }
-        if (!act) base = (base * 7u + us) / 8u;
-        else if (us > base) {
-            uint32_t c = (us - base) / act;
-            per_v = c > per_v ? (per_v + 3u * c) / 4u : (per_v * 255u + c) / 256u;
+        if (vn) {                               /* a voice for a whole half, us */
+            uint32_t c = vt * steps / vn;
+            pv = c > pv ? (pv + 3u * c) / 4u : (pv * 127u + c) / 128u;
         }
-        lim = budget * 85u / 100u > base ? (budget * 85u / 100u - base) / (per_v ? per_v : 1u) : 0u;
+        if (us > vt + wt) o0 = (o0 * 7u + (us - vt - wt)) / 8u;
+        if (cpu1_on()) {
+            uint32_t c1 = vt + wt, c1v = c1n * pv / (steps ? steps : 1u);
+            fx = (fx * 7u + (c1 > c1v ? c1 - c1v : 0u)) / 8u;
+            lim = 2u * B > 2u * o0 + fx ? (2u * B - 2u * o0 - fx) / (pv ? pv : 1u) : 0u;
+        } else {
+            uint32_t f = us > vt + o0 ? us - vt - o0 : 0u;   /* (one core: the effects are in core 0's rest) */
+            fx = (fx * 7u + f) / 8u;
+            lim = B > o0 + fx ? (B - o0 - fx) / (pv ? pv : 1u) : 0u;
+        }
         if (lim < vmin) lim = vmin;
         if (lim > NV) lim = NV;
         if (us * 100u > budget * 92u && act > vmin && ctl_vlim >= act) { ctl_vlim = act - 1u; up = 0; }
         else if (lim < ctl_vlim) { ctl_vlim = lim; up = 0; }
-        else if (lim > ctl_vlim && ++up > 20u) { ctl_vlim = lim < ctl_vlim + 2u ? lim : ctl_vlim + 2u; up = 0; }   /* (up again:
-                                                 * two voices each ~0.1 s) */
+        else if (lim > ctl_vlim && ++up > 20u) { ctl_vlim = lim < ctl_vlim + 2u ? lim : ctl_vlim + 2u; up = 0; }
     }
 #endif
 }
@@ -3458,7 +3467,8 @@ static void app_main(void)
             }
             entry_reset();
             page = np; dirty_page = dirty_steps = 1;
-            if (page == PG_GLOBAL || (page >= PG_OUTPUT && page <= PG_ENGINE)) glo_last = (uint8_t)page;   /* (RAIN 84) */ step_held = -1; audition_off(); hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu;
+            step_held = -1; audition_off(); hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu;
+            if (page == PG_GLOBAL || (page >= PG_OUTPUT && page <= PG_ENGINE)) glo_last = (uint8_t)page;   /* (RAIN 84) */
         }
 
         /* encoders */

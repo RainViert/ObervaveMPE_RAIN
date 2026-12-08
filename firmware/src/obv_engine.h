@@ -1076,6 +1076,9 @@ static uint32_t snd_cur, fxq_ready, fxq_n, fxq_quarter;
  * before (the sends' other set, into fx_wet) and some of the voices, into a bus and sends of its own that core 0 adds
  * after waiting. Core 0 has done every voice's control first (voice_block): core 1 only renders */
 static uint8_t c1_vs[NV], c1_nv;
+/* (RAIN 85) what the load guard needs, measured per half (device only): ticks core 0 spent on voices and how many
+ * voice-steps that was, ticks it waited for core 1, voice-steps core 1 had. obervave.c's app_audio reads and clears */
+static uint32_t lg_vox_t, lg_vox_n, lg_wait_t, lg_c1_n;
 static uint32_t c1_share = 85u;                 /* (RAIN 84) core 1's share of the voices, /256: learnt (was a third, fixed) */
 static uint32_t c1_fx, c1_set;
 static int32_t c1_bus[NPART][2u * CTL] __attribute__((section(".pool"))), c1_d[CTL], c1_d2[CTL], c1_r[CTL];   /* (RAIN 76: the bus in the pool) */
@@ -1188,7 +1191,15 @@ static void engine_audio(int32_t *out, uint32_t n)
                 }
             }
             if (pipe) act[na++] = (uint8_t)v;   /* (RAIN 59) rendered below, by both cores */
-            else voice_render(&vc[v], bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+            else {
+#ifndef OBV_HOST
+                uint32_t tv = fm1_ticks();
+#endif
+                voice_render(&vc[v], bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+#ifndef OBV_HOST
+                lg_vox_t += (uint32_t)(fm1_ticks() - tv); lg_vox_n++;
+#endif
+            }
         }
         if (pipe) {                             /* (RAIN 59) core 1: a third of the voices (the last ones) and the effects */
             uint32_t ran;
@@ -1198,10 +1209,18 @@ static void engine_audio(int32_t *out, uint32_t n)
             for (p = 0; p < NPART; p++) for (i = 0; i < 2u * CTL; i++) c1_bus[p][i] = 0;
             for (i = 0; i < CTL; i++) c1_d[i] = c1_d2[i] = c1_r[i] = 0;
             ran = (uint32_t)cpu1_run(c1_step, b);
+            {
+#ifndef OBV_HOST
+            uint32_t tv = fm1_ticks();
+#endif
             for (k = 0; k + k1 < na; k++) {
                 voice_t *vv = &vc[act[k]];
                 p = vv->part % NPART;
                 voice_render(vv, bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
+            }
+#ifndef OBV_HOST
+            lg_vox_t += (uint32_t)(fm1_ticks() - tv); lg_vox_n += na - k1; lg_c1_n += k1;
+#endif
             }
 #ifndef OBV_HOST
             {   /* (RAIN 84) core 0 waited for core 1 (its effects took longer than core 0's voices): core 1 a little
@@ -1211,6 +1230,7 @@ static void engine_audio(int32_t *out, uint32_t n)
                 if (!ran || cpu1_wait() != 0) c1_step(b);   /* (core 1 refused or gave up: here) */
                 else kicked++;
                 w = (uint32_t)(fm1_ticks() - tw);
+                lg_wait_t += w;                 /* (RAIN 85) */
                 if (na > 1u) {
                     if (w > 8u * FM1_TICKS_PER_US) { if (c1_share > 0u) c1_share--; }
                     else if (c1_share < 170u) c1_share++;
