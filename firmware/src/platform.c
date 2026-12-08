@@ -453,16 +453,17 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         {   /* (RAIN 78) the speaker's DAC takes 7 bits below the 16 (the <<7): MASTER's gain keeps them (before, a quiet
              * MASTER cut the resolution: a 16-bit value scaled down and rounded); a DC blocker (~3 Hz) takes away the
              * offset the effects' tails leave (~-70 dB) below ~1 Hz; USB gets the 16 bits with a triangular dither of one step */
-            static int64_t dc[2];               /* Q20: the blocker's state (Q7 << 13: no dead band) */
+            static int64_t dc[2];               /* Q25: the blocker's state (Q12 << 13: no dead band) */
             static uint32_t rnd = 0x9E3779B9u;
             int32_t m = master_q12;
             for (i = 0; i < HALF_WORDS; i++) {
-                int32_t v = (o[i] * m) >> 5;    /* Q7 */
+                int32_t v = o[i] * m;           /* Q12 (the limits there: +-(32767 << 7) is a ROM address's pattern) */
                 int64_t *z = &dc[i & 1u];
-                v = v > (32767 << 7) ? 32767 << 7 : v < -(32767 << 7) ? -(32767 << 7) : v;
+                v = v > (32767 << 12) ? 32767 << 12 : v < -(32767 << 12) ? -(32767 << 12) : v;
                 *z += v - (int32_t)(*z >> 13);
                 v -= (int32_t)(*z >> 13);
-                o[i] = v > (32767 << 7) ? 32767 << 7 : v < -(32767 << 7) ? -(32767 << 7) : v;
+                v = v > (32767 << 12) ? 32767 << 12 : v < -(32767 << 12) ? -(32767 << 12) : v;
+                o[i] = v >> 5;                  /* Q7 */
             }
 #if FELUCCA_UAC
             for (b = 0; b < HALF_FRAMES; b += 32u) {
