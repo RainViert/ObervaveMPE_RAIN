@@ -1,0 +1,14 @@
+# (RAIN 78) HQ: a bright saw, high, driven, then resonant, dry (no reverb, no delay, no vintage): OBV_HQ=0 / 1 compared
+3000 midi 0xC0 80 0
+3050 midi 0xB0 80 0
+3060 midi 0xB0 76 0
+3070 midi 0xB0 57 0
+3080 midi 0xB0 35 110
+3100 midi 0xB0 74 127
+3200 midi 0x90 96 120
+5200 midi 0x80 96 0
+5300 midi 0xB0 71 122
+5310 midi 0xB0 74 118
+5400 midi 0x90 91 120
+7400 midi 0x80 91 0
+8000 end

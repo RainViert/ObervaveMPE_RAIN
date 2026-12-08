@@ -48,6 +48,7 @@ typedef struct {
     uint8_t kp;                                 /* (RAIN 28) a drum kit's piece + 1 (its own sound, kpt[]), 0: the track's */
     uint16_t kg;                                /* (RAIN 61) a kit key's level, Q12 (4096 for every other note) */
     uint8_t kill;                               /* (RAIN 75) the load guard let it go: a fast release */
+    uint8_t hq;                                 /* (RAIN 78) this block's coefficients are for twice the rate (HQ) */
     uint8_t xon, xb, xp, xs;                    /* (RAIN 37) an MPE pattern's note: which of its bend, pressure, slide it has
                                                  * had (bits 0..2), and their values (as ctl_sx) */
 } voice_t;
@@ -255,6 +256,17 @@ static uint32_t nv_n = 8;                       /* (RAIN 59) the voices the allo
  * (ctl_vlim); at the limit a new note takes the oldest (released first) instead of a free card. The 11th voice of a
  * heavy patch with the full-rate reverb ran out of time ("verzerrt"): now the oldest gives way first */
 static volatile uint32_t ctl_vlim = NV;
+static volatile uint32_t ctl_hq;                /* (RAIN 78) ENGINE QUALITY HQ: each voice's drive and filter at twice the rate */
+/* (RAIN 78) HQ: the mix (at the rate) is raised to twice the rate by a 19-tap half-band (Kaiser 3: flat to 15 kHz,
+ * -0.5 dB at 18 kHz; the images below -50 dB from 28 kHz), the drive, the filter and its knee run on both samples, the
+ * same half-band takes it back down. Rings per voice (in the pool): the mix's last 16, the filter's last 32 */
+typedef struct { int32_t x[16], y[32]; uint32_t xi, yi, on; } hq_t;
+static hq_t hq_st[NV] __attribute__((section(".pool")));
+#define HQ_C0 10215
+#define HQ_C1 (-3012)
+#define HQ_C2 1392
+#define HQ_C3 (-640)
+#define HQ_C4 236                               /* Q15, one side's odd taps (sum 0.25), the centre 0.5 */
 static uint32_t voice_alloc(uint32_t part)
 {
     uint32_t i, v, pick = 0xFFFFFFFFu, best = 0xFFFFFFFFu, act = 0;
@@ -905,6 +917,12 @@ static void voice_block(voice_t *v, uint32_t card)
         if ((xf & 2u) && ctl_mpe_sdst == MD_CUT) cut += (mq_s * (int32_t)ctl_mpe_samt * 96) >> 15;
     }
     cut += (mx[MXD_CUT] * 3) >> 3;              /* (RAIN 9) 100 %: 4 octaves */
+    v->hq = (uint8_t)((ctl_hq & 1u) && g->ftype != F_HP12 && g->ftype != F_BP12 && g->ftype != F_NOTCH);   /* (RAIN 78)
+                                                 * twice the rate (the low-passes, the SEM: where resonance and drive ring;
+                                                 * a high-pass near the top lives on the rate's own warp: the kits' hats
+                                                 * stay as they are): the same corner, an octave lower on the table, at
+                                                 * most the table's top (0.45 of the rate) as without HQ */
+    if (v->hq) cut = (cut > (136 << 8) ? 136 << 8 : cut) - (12 << 8);
     if (mx[MXD_RESO]) {                         /* (RAIN 9) the resonance per voice: 100 % = its whole range */
         int32_t rs = clampi(g->reso_sm + mx[MXD_RESO], 0, 127 * 256), rk = 8192 - ((rs * 8467) >> 15);
         if (g->ftype == F_LP24) lad_coef(&v->lc, cut, (8192 - rk) >> 1);
@@ -939,6 +957,27 @@ static void voice_block(voice_t *v, uint32_t card)
     ui_vnote[card] = v->note;
 }
 
+/* the input stage (DRIVE's gain, then a tanh: never a hard clip), the filter, its knee: one sample (RAIN 78: HQ runs it
+ * twice a sample) */
+static inline __attribute__((always_inline)) int32_t vstage(voice_t *v, int32_t x, int32_t drv, uint32_t ft, int32_t morph_q)
+{
+    int32_t lp, bp, hp, y;
+    x = sat_in((x * drv) >> 9);
+    if (ft == F_LP24)
+        y = lad_step(&v->lc, &v->lad, x);
+    else {
+        svf_step(&v->c1, &v->f1, x, &lp, &bp, &hp);
+        switch (ft) {
+        case F_HP12: y = hp; break;
+        case F_BP12: y = bp; break;
+        case F_NOTCH: y = hp + lp; break;
+        case F_SEM: y = lp + (((hp - lp) * morph_q) >> 7); break;   /* the SEM's LP .. notch .. HP pot */
+        default: y = lp; break;
+        }
+    }
+    return sat_knee(y);
+}
+
 /* ---- the samples of one voice: oscillators -> mix -> input stage (drive) -> filter -> amp -> pan */
 static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, int32_t *sr)
 {
@@ -952,8 +991,13 @@ static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, in
     int32_t hw2 = (ww2 & OSC_SAW ? -65536 : 0) + (ww2 & OSC_PLS ? -65536 : 0);
     int32_t ls = g->lvls, hws = -65536;         /* (RAIN 51) the sub: OSC 1's step an octave or two down, a half-wave pulse */
     uint32_t sws = g->sub_w, is = inc1 >> g->sub_sh, ds = is >> 15;
+    hq_t *hq = 0;
+    if (v->hq) {                                /* (RAIN 78) */
+        hq = &hq_st[v - vc];
+        if (!hq->on) { memset(hq, 0, sizeof *hq); hq->on = 1; }
+    } else hq_st[v - vc].on = 0;
     for (i = 0; i < CTL; i++) {
-        int32_t s1, s2, mix, lp, bp, hp, y, amp, rt = -1;
+        int32_t s1, s2, mix, y, amp, rt = -1;
         uint32_t ie = inc1;
         if (xq) {                               /* OSC2 -> OSC1 linear FM, the step never below inc/16 */
             int32_t m = (int32_t)(inc1 >> 8 > 0x200000u ? 0x200000u : inc1 >> 8) * (((o2n >> 8) * (int32_t)xq) >> 6);
@@ -970,20 +1014,28 @@ static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, in
         if (ls) mix += osc_step(&v->os, is, ds, 0x80000000u, sws, sws == OSC_SIN ? 0 : hws, -1) * ls;   /* (RAIN 51) */
         if (ln) mix += ((int32_t)(xorshift(&v->noise) >> 16) - 32768) * ln;
         mix >>= 7;
-        mix = sat_in(((mix >> 3) * drv) >> 9);  /* the input stage: DRIVE's gain, then a tanh (never a hard clip) */
-        if (ft == F_LP24)
-            y = lad_step(&v->lc, &v->lad, mix);
-        else {
-            svf_step(&v->c1, &v->f1, mix, &lp, &bp, &hp);
-            switch (ft) {
-            case F_HP12: y = hp; break;
-            case F_BP12: y = bp; break;
-            case F_NOTCH: y = hp + lp; break;
-            case F_SEM: y = lp + (((hp - lp) * morph_q) >> 7); break;   /* the SEM's LP .. notch .. HP pot */
-            default: y = lp; break;
-            }
+        if (!hq) y = vstage(v, mix >> 3, drv, ft, morph_q);
+        else {                                  /* (RAIN 78) HQ */
+            uint32_t xi = hq->xi = (hq->xi + 1u) & 15u, yi;
+            const int32_t *x = hq->x;
+            int32_t m, a, b;
+            hq->x[xi] = mix >> 3;
+#define HX(k) x[(xi - (k)) & 15u]
+            m = (HQ_C0 * (HX(4) + HX(5)) + HQ_C1 * (HX(3) + HX(6)) + HQ_C2 * (HX(2) + HX(7)) + HQ_C3 * (HX(1) + HX(8))
+                 + HQ_C4 * (HX(0) + HX(9)) + 8192) >> 14;   /* half way between x[n-5] and x[n-4] (the taps x 2: the
+                                                 * other phase is the sample itself) */
+            a = vstage(v, m, drv, ft, morph_q);
+            b = vstage(v, HX(4), drv, ft, morph_q);
+#undef HX
+            yi = hq->yi;
+            hq->y[(yi + 1u) & 31u] = a;
+            yi = hq->yi = (yi + 2u) & 31u;
+            hq->y[yi] = b;
+#define HY(k) hq->y[(yi - (k)) & 31u]
+            y = (HY(9) >> 1) + ((HQ_C0 * (HY(8) + HY(10)) + HQ_C1 * (HY(6) + HY(12)) + HQ_C2 * (HY(4) + HY(14))
+                                + HQ_C3 * (HY(2) + HY(16)) + HQ_C4 * (HY(0) + HY(18)) + 16384) >> 15);
+#undef HY
         }
-        y = sat_knee(y);
         amp = amp0 + ((da * (int32_t)i) >> 4);
         y = (y * amp) >> 16;
         out[2u * i] += (y * gl) >> 12;

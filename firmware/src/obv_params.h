@@ -159,7 +159,7 @@ static uint32_t ddiv_step(uint32_t d, int32_t s)   /* (RAIN 66) the next / previ
 typedef struct { const char *title; int8_t p[4]; } page_t;
 /* (RAIN 65) ENV: AMP ENV, FILTER ENV, AUX ENV; FX: REVERB, DELAY 1, DELAY 2, PHASER (was CHORUS, first) */
 enum { PG_PERFORM, PG_OSC1, PG_OSC2, PG_SUB, PG_OSCMIX, PG_VOICE, PG_OSCMOD, PG_FILTER, PG_FILTER2, PG_AENV, PG_FENV, PG_XENV, PG_LFO, PG_LFODEST,
-       PG_LFO2, PG_LFOB, PG_MATRIX, PG_ARP, PG_REVERB, PG_REVB, PG_DELAY, PG_DELAY2, PG_DLY2, PG_DLY2P, PG_PHASER, PG_PHAB, PG_DRIVE, PG_OUTPUT, PG_MPE, PG_MPE2, PG_RECSET, PG_GLOBAL,   /* (3.3, as native 3.2) VOICE under EDIT, after OSC 2; (RAIN) DELAY +, MPE, MPE + CH */
+       PG_LFO2, PG_LFOB, PG_MATRIX, PG_ARP, PG_REVERB, PG_REVB, PG_DELAY, PG_DELAY2, PG_DLY2, PG_DLY2P, PG_PHASER, PG_PHAB, PG_DRIVE, PG_OUTPUT, PG_MPE, PG_MPE2, PG_ENGINE, PG_RECSET, PG_GLOBAL,   /* (3.3, as native 3.2) VOICE under EDIT, after OSC 2; (RAIN) DELAY +, MPE, MPE + CH */
        PG_MIXER, PG_SEQ, NPAGE };              /* the mixer (VIBE), the sequencer's step view: drawn by hand */
 static const page_t PAGE[NPAGE] = {
     [PG_PERFORM] = {"PERFORM", {-1, -1, P_FENV_AMT, P_AR}},   /* (RAIN 71) CUTOFF +- and RESO +-: the track's offsets, by hand */   /* (ALGORITHM picks the track now, as sloopDX) */
@@ -189,6 +189,7 @@ static const page_t PAGE[NPAGE] = {
     [PG_DLY2P] = {"DELAY 2 +", {-1, -1, -1, -1}},
     [PG_MPE] = {"MPE", {-1, -1, -1, -1}},       /* (RAIN) MPE, PRESSURE, AMOUNT, SLIDE: the settings' */
     [PG_MPE2] = {"MPE + CHANNELS", {-1, -1, -1, -1}},   /* (RAIN) SLIDE AMOUNT, the MIDI channels of B, C, D */
+    [PG_ENGINE] = {"ENGINE", {-1, -1, -1, -1}},   /* (RAIN 78) QUALITY NORMAL / HQ, CORES 1 / 2, the VOICES now: the settings' */
     [PG_RECSET] = {"RECORD", {-1, -1, -1, -1}},   /* (RAIN 38) REC OVERDUB / REPLACE, MPE REC NOTES / TRACK: the settings' */
     [PG_REVERB] = {"REVERB", {P_REV_SIZE, P_REV_DAMP, P_REV_PRE, P_REV_MIX}},
     [PG_REVB] = {"REVERB +", {-1, -1, -1, -1}},   /* (RAIN 58) TYPE PLATE / SPRING: the settings' (d1_pp bit 2) */

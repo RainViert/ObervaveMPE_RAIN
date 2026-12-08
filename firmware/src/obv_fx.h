@@ -26,8 +26,9 @@ static const uint16_t RV_RAW[NRT] = {142, 107, 379, 277, 672, 4453, 1800, 3720, 
                (x) <= 2048u ? 2048u : (x) <= 4096u ? 4096u : (x) <= 8192u ? 8192u : (x) <= 16384u ? 16384u : 32768u)
 #define FX_MEM_N (P2(CHO_N) + DL1_N + DL2_N + REV_N)
 
-typedef struct { int16_t *b; uint32_t len, w, n; } line_t;   /* w: where the next sample goes; len a power of two (the
-                                                 * buffer), n the length asked for (an allpass's delay) */
+typedef struct { int16_t *b; uint32_t len, w, n; int32_t e; } line_t;   /* w: where the next sample goes; len a power of two
+                                                 * (the buffer), n the length asked for (an allpass's delay); e (RAIN 78):
+                                                 * what the last write rounded away, Q8 (dline_write8) */
 static int16_t fx_mem[FX_MEM_N] __attribute__((section(".pool")));
 static uint32_t fx_used;
 
@@ -52,6 +53,16 @@ static inline __attribute__((always_inline)) int32_t dline_read(const line_t *l,
 static inline __attribute__((always_inline)) void dline_write(line_t *l, int32_t v)
 {
     l->b[l->w] = (int16_t)sat16(v);
+    if (++l->w >= l->len) l->w = 0;
+}
+/* (RAIN 78) a write of a value with 8 bits below the sample's (Q8): rounded to the line's 16 bits, what was rounded away
+ * goes into the next write (error feedback: the rounding's noise pushed up to the top octave, where the loops' damping
+ * takes it). The feedback loops' tails fade smoothly instead of graining and freezing a few steps above silence */
+static inline __attribute__((always_inline)) void dline_write8(line_t *l, int32_t v8)
+{
+    int32_t t = v8 + l->e, q = sat16((t + 128) >> 8);
+    l->e = clampi(t - (q << 8), -255, 255);
+    l->b[l->w] = (int16_t)q;
     if (++l->w >= l->len) l->w = 0;
 }
 static inline __attribute__((always_inline)) int32_t line_read(const line_t *l, uint32_t back)   /* 1 <= back <= len */
@@ -79,6 +90,21 @@ static inline __attribute__((always_inline)) int32_t ap_mod(line_t *l, int32_t i
     dline_write(l, v);
     return d + ((v * g) >> 15);
 }
+/* (RAIN 78) the same in Q8 (in and out): the plate's tank keeps its fractions */
+static inline __attribute__((always_inline)) int32_t ap_step8(line_t *l, int32_t in8, int32_t g)
+{
+    int32_t d = dline_read(l, l->n), v8 = in8 - ((d * g) >> 7);
+    dline_write8(l, v8);
+    return (d << 8) + (int32_t)(((int64_t)v8 * g) >> 15);
+}
+static inline __attribute__((always_inline)) int32_t ap_mod8(line_t *l, int32_t in8, int32_t g, uint32_t base, int32_t e)
+{
+    uint32_t back = (uint32_t)((int32_t)base + (e >> 8));
+    int32_t f = e & 255, a = dline_read(l, back), b = dline_read(l, back + 1u), d8 = (a << 8) + (b - a) * f, v8;
+    v8 = in8 - (int32_t)(((int64_t)d8 * g) >> 15);
+    dline_write8(l, v8);
+    return d8 + (int32_t)(((int64_t)v8 * g) >> 15);
+}
 static inline int32_t tri_q(uint32_t ph)        /* a triangle -2048..2047 (so Q8 = +-8 samples) */
 {
     int32_t t = (int32_t)(ph >> 19);            /* 0..8191 */
@@ -89,7 +115,7 @@ static inline int32_t tri_q(uint32_t ph)        /* a triangle -2048..2047 (so Q8
 static line_t cho, dl, dr, rv_pre, rv_in[4], rv_ap1, rv_d1, rv_ap2, rv_d2, rv_ap3, rv_d3, rv_ap4, rv_d4;
 static uint32_t cho_ph, cho_inc, rv_ph1, rv_ph2;
 static int32_t cho_depth_k, cho_mix, rev_mix, rev_decay, rev_damp_k;
-static int32_t rv_lp_in, rv_lpl, rv_lpr, rv_yl, rv_yr;
+static int32_t rv_lp_in, rv_lpl, rv_lpr, rv_yl, rv_yr;   /* (RAIN 78: the three one-poles Q8) */
 static int32_t rv_hold;
 static uint32_t rev_pre_n = 1, rev_active;
 static uint32_t rv_div = 2, rvt[NRT];          /* (RAIN 57) the reverb's rate divider now, its lengths and taps at it */
@@ -408,27 +434,28 @@ static inline void rev_tick(int32_t in)
     rv_ph2 += 68174u * rv_div;
     dline_write(&rv_pre, in);
     x = dline_read(&rv_pre, rev_pre_n);
-    rv_lp_in += ((x - rv_lp_in) * rv_bw) >> 15;
-    x = ap_step(&rv_in[0], rv_lp_in, 24576);
-    x = ap_step(&rv_in[1], x, 24576);
-    x = ap_step(&rv_in[2], x, 20480);
-    x = ap_step(&rv_in[3], x, 20480);
+    /* (RAIN 78) Q8 from here into the tank: the states and the lines' writes keep their fractions (dline_write8) */
+    rv_lp_in += (int32_t)(((int64_t)((x << 8) - rv_lp_in) * rv_bw) >> 15);
+    x = ap_step8(&rv_in[0], rv_lp_in, 24576);
+    x = ap_step8(&rv_in[1], x, 24576);
+    x = ap_step8(&rv_in[2], x, 20480);
+    x = ap_step8(&rv_in[3], x, 20480);
     /* left half, fed by the right's end */
-    a = x + ((dline_read(&rv_d4, rvt[T_D4]) * dec) >> 15);
-    a = ap_mod(&rv_ap1, a, -22938, rvt[T_AP1], e1);
-    dline_write(&rv_d1, a);
+    a = x + ((dline_read(&rv_d4, rvt[T_D4]) * dec) >> 7);
+    a = ap_mod8(&rv_ap1, a, -22938, rvt[T_AP1], e1);
+    dline_write8(&rv_d1, a);
     b = dline_read(&rv_d1, rvt[T_D1]);
-    rv_lpl += ((b - rv_lpl) * dk) >> 15;
-    b = ap_step(&rv_ap2, (rv_lpl * dec) >> 15, 16384);
-    dline_write(&rv_d2, b);
+    rv_lpl += (int32_t)(((int64_t)((b << 8) - rv_lpl) * dk) >> 15);
+    b = ap_step8(&rv_ap2, (int32_t)(((int64_t)rv_lpl * dec) >> 15), 16384);
+    dline_write8(&rv_d2, b);
     /* right half, fed by the left's end */
-    a = x + ((dline_read(&rv_d2, rvt[T_D2]) * dec) >> 15);
-    a = ap_mod(&rv_ap3, a, -22938, rvt[T_AP3], e2);
-    dline_write(&rv_d3, a);
+    a = x + ((dline_read(&rv_d2, rvt[T_D2]) * dec) >> 7);
+    a = ap_mod8(&rv_ap3, a, -22938, rvt[T_AP3], e2);
+    dline_write8(&rv_d3, a);
     b = dline_read(&rv_d3, rvt[T_D3]);
-    rv_lpr += ((b - rv_lpr) * dk) >> 15;
-    b = ap_step(&rv_ap4, (rv_lpr * dec) >> 15, 16384);
-    dline_write(&rv_d4, b);
+    rv_lpr += (int32_t)(((int64_t)((b << 8) - rv_lpr) * dk) >> 15);
+    b = ap_step8(&rv_ap4, (int32_t)(((int64_t)rv_lpr * dec) >> 15), 16384);
+    dline_write8(&rv_d4, b);
     /* the output taps (the paper's), x 0.6 */
     a = dline_read(&rv_d3, rvt[T_L266]) + dline_read(&rv_d3, rvt[T_L2974]) - dline_read(&rv_ap4, rvt[T_L1913]) + dline_read(&rv_d4, rvt[T_L1996])
       - dline_read(&rv_d1, rvt[T_L1990]) - dline_read(&rv_ap2, rvt[T_L187]) - dline_read(&rv_d2, rvt[T_L1066]);
@@ -593,11 +620,23 @@ static inline int32_t tape_pos(dly_t *d, uint32_t cur, uint32_t steps)
     return (int32_t)(uint32_t)p;
 }
 static inline int32_t tape_sat(int32_t x) { return (soft16(x + (x >> 1)) * 2) / 3; }
+/* (RAIN 78) the delays' feedback in Q8: the tone's one-pole (lp, lpr: Q8 now) no longer stops a few steps short of
+ * the signal (its dead band let long dark repeats end in a hanging hum), the write keeps its fractions */
+static inline __attribute__((always_inline)) void dly_lp8(int32_t *lp8, int32_t w, int32_t tk) { *lp8 += (int32_t)(((int64_t)((w << 8) - *lp8) * tk) >> 8); }
+static inline __attribute__((always_inline)) int32_t dly_fb8(int32_t lp8, int32_t fb) { return (int32_t)(((int64_t)lp8 * fb) >> 15); }
+static inline __attribute__((always_inline)) void dline_put8(line_t *l, int32_t v8, uint32_t tape)   /* soft16 / tape_sat, then as dline_write8 */
+{
+    int32_t t = v8 + l->e, q = (t + 128) >> 8;
+    q = tape ? tape_sat(q) : soft16(q);
+    l->e = clampi(t - (q << 8), -255, 255);
+    l->b[l->w] = (int16_t)sat16(q);
+    if (++l->w >= l->len) l->w = 0;
+}
 static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t in)
 {
     int32_t w;
     if (d->pp == 3u) {                          /* (RAIN 13) reverse (RAIN 66: either delay) */
-        if (!d->sh) w = rev_read(d), d->lp += ((w - d->lp) * d->tk) >> 8, dline_write(d->ln, soft16(in + ((d->lp * d->fb) >> 15)));
+        if (!d->sh) { w = rev_read(d); dly_lp8(&d->lp, w, d->tk); dline_put8(d->ln, (in << 8) + dly_fb8(d->lp, d->fb), 0); }
         else {
             uint32_t m = (1u << d->sh) - 1u;
             d->acc += in;
@@ -605,8 +644,8 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
                 int32_t tk = d->tk << d->sh;
                 if (tk > 256) tk = 256;
                 w = rev_read(d);
-                d->lp += ((w - d->lp) * tk) >> 8;
-                dline_write(d->ln, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+                dly_lp8(&d->lp, w, tk);
+                dline_put8(d->ln, ((d->acc << 8) >> d->sh) + dly_fb8(d->lp, d->fb), 0);
                 d->acc = 0;
                 d->y0 = d->y1; d->y1 = w;
             }
@@ -618,8 +657,8 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
     if (!d->sh) {
         dly_glide(d, 0);
         w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, 1u) : (int32_t)d->cur);
-        d->lp += ((w - d->lp) * d->tk) >> 8;
-        dline_write(d->ln, d->pp == 2u ? tape_sat(in + ((d->lp * d->fb) >> 15)) : soft16(in + ((d->lp * d->fb) >> 15)));
+        dly_lp8(&d->lp, w, d->tk);
+        dline_put8(d->ln, (in << 8) + dly_fb8(d->lp, d->fb), d->pp == 2u);
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         d->acc += in;
@@ -629,8 +668,8 @@ static inline __attribute__((always_inline)) int32_t dly_run(dly_t *d, int32_t i
             dly_glide(d, d->sh);
             if (d->cur < (2u << 16)) d->cur = 2u << 16;
             w = dline_read_q16(d->ln, d->pp == 2u ? tape_pos(d, d->cur, m + 1u) : (int32_t)d->cur);
-            d->lp += ((w - d->lp) * tk) >> 8;
-            dline_write(d->ln, d->pp == 2u ? tape_sat((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)) : soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
+            dly_lp8(&d->lp, w, tk);
+            dline_put8(d->ln, ((d->acc << 8) >> d->sh) + dly_fb8(d->lp, d->fb), d->pp == 2u);
             d->acc = 0;
             d->y0 = d->y1; d->y1 = w;
         }
@@ -648,10 +687,10 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
         dly_glide(d, 0);
         wl = dline_read_q16(&d->hl, (int32_t)d->cur);
         wr = dline_read_q16(&d->hr, (int32_t)d->cur);
-        d->lp += ((wr - d->lp) * d->tk) >> 8;
-        d->lpr += ((wl - d->lpr) * d->tk) >> 8;
-        dline_write(&d->hl, soft16(in + ((d->lp * d->fb) >> 15)));
-        dline_write(&d->hr, soft16((d->lpr * d->fb) >> 15));
+        dly_lp8(&d->lp, wr, d->tk);
+        dly_lp8(&d->lpr, wl, d->tk);
+        dline_put8(&d->hl, (in << 8) + dly_fb8(d->lp, d->fb), 0);
+        dline_put8(&d->hr, dly_fb8(d->lpr, d->fb), 0);
     } else {
         uint32_t m = (1u << d->sh) - 1u;
         int32_t f;
@@ -663,10 +702,10 @@ static inline __attribute__((always_inline)) void dly_run_pp(dly_t *d, int32_t i
             if (d->cur < (2u << 16)) d->cur = 2u << 16;
             wl = dline_read_q16(&d->hl, (int32_t)d->cur);
             wr = dline_read_q16(&d->hr, (int32_t)d->cur);
-            d->lp += ((wr - d->lp) * tk) >> 8;
-            d->lpr += ((wl - d->lpr) * tk) >> 8;
-            dline_write(&d->hl, soft16((d->acc >> d->sh) + ((d->lp * d->fb) >> 15)));
-            dline_write(&d->hr, soft16((d->lpr * d->fb) >> 15));
+            dly_lp8(&d->lp, wr, tk);
+            dly_lp8(&d->lpr, wl, tk);
+            dline_put8(&d->hl, ((d->acc << 8) >> d->sh) + dly_fb8(d->lp, d->fb), 0);
+            dline_put8(&d->hr, dly_fb8(d->lpr, d->fb), 0);
             d->acc = 0;
             d->y0 = d->y1; d->y1 = wl;
             d->y0r = d->y1r; d->y1r = wr;

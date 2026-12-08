@@ -33,6 +33,7 @@ static void app_audio(int32_t *out, uint32_t n)
 #endif
 #ifdef OBV_HOST
     {   static int once; if (!once) { const char *e = getenv("OBV_VLIM"); once = 1; if (e) ctl_vlim = (uint32_t)atoi(e); } }   /* (RAIN 75) the guard, tried */
+    {   const char *e = getenv("OBV_HQ"); if (e) ctl_hq = (uint32_t)atoi(e); }   /* (RAIN 78) HQ on / off, compared */
 #endif
     engine_audio(out, n);
 #ifndef OBV_HOST
@@ -42,7 +43,7 @@ static void app_audio(int32_t *out, uint32_t n)
         static uint32_t calm;
         uint32_t budget = n * 1000000u / FS, act = 0, v;
         for (v = 0; v < NV; v++) act += vc[v].ae.stage != E_IDLE;
-        if (ui_render_us * 100u > budget * 80u) { if (act > 6u && ctl_vlim >= act) ctl_vlim = act - 1u; calm = 0; }
+        if (ui_render_us * 100u > budget * 80u) { if (act > (ctl_hq ? 4u : 6u) && ctl_vlim >= act) ctl_vlim = act - 1u; calm = 0; }   /* (RAIN 78: HQ down to 4) */
         else if (ui_render_us * 100u < budget * 60u) { if (++calm > 200u && ctl_vlim < NV) { ctl_vlim++; calm = 0; } }
         else calm = 0;
     }
@@ -98,7 +99,12 @@ static struct {
     uint8_t pha_type, pha_fb, aux[NTRK][4], aux_ok;   /* (RAIN 65) the phaser's TYPE (0 90, 1 MOOG 12) and FEEDBACK, each
                                                  * track's AUX ENV (A D S R); aux_ok = AUX_OK. With the slots */
     int8_t pcut[NTRK], pres[NTRK]; uint8_t perf_ok;   /* (RAIN 71) PERFORM's CUTOFF / RESO offsets per track; perf_ok = PERF_OK */
+    uint8_t hq, hq_ok;                          /* (RAIN 78) ENGINE: 1 = HQ (drive and filter at twice the rate); hq_ok = HQ_OK */
 } set;
+#define HQ_OK 0xC3u
+/* (RAIN) the sizes the settings had, the newest first: an earlier RAIN's are read, the newer bytes then from zero */
+#define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
+#define SET_SIZES {sizeof set, SET_AT(hq), SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)}
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
 #define KIT_OK 0x4Bu
@@ -117,7 +123,14 @@ static uint8_t c1_why;                          /* (RAIN 19) why the second core
 static int obv_cores_wanted(void)               /* (RAIN 18) at power-on, before the app: the settings as saved (an older
                                                  * store, a missing or broken one: one core) */
 {
-    return !settings_load(&set, sizeof set) && set.rain18_ok == RAIN18_OK && set.cores2 == 1u;
+    const uint32_t SZ[] = SET_SIZES;            /* (RAIN 78) any earlier RAIN's store too (rain71-77 read one core after
+                                                 * each update that grew the settings, until they were saved again) */
+    uint32_t z;
+    for (z = 0; z < sizeof SZ / sizeof SZ[0]; z++)
+        if (!settings_load(&set, SZ[z])) break;
+    if (z >= sizeof SZ / sizeof SZ[0] || set.version != SET_VERSION || SZ[z] <= SET_AT(hq) || set.hq_ok != HQ_OK)
+        return 1;                               /* (RAIN 78) two cores from the start: no store, an older one */
+    return set.rain18_ok == RAIN18_OK && set.cores2 == 1u;   /* (a failed start switched it off: one core, until SELECT) */
 }
 #endif
 _Static_assert(sizeof set <= SETTINGS_MAX, "the settings outgrew their sector");
@@ -186,6 +199,7 @@ static void aux_defaults(void)                  /* (RAIN 65) the phaser 90 witho
 static void rain_apply(void)                    /* (RAIN) the settings into the engine */
 {
     ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
+    ctl_hq = set.hq & 1u;                       /* (RAIN 78) */
     ctl_pha_type = set.pha_type & 1u; ctl_pha_fb = set.pha_fb & 127u;   /* (RAIN 65) */
     {   uint32_t t; for (t = 0; t < NTRK && t < NPART; t++) { ctl_pcut[t] = (int8_t)clampi(set.pcut[t], -64, 64); ctl_pres[t] = (int8_t)clampi(set.pres[t], -64, 64); } }   /* (RAIN 71) */
     {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = j == 2u ? set.aux[t][j] & 127u : (set.aux[t][j] > 254u ? 254u : set.aux[t][j]); }
@@ -1464,6 +1478,13 @@ static void draw_page(void)
             k[i].present = 1;
             if (i == 0) { scat(k[i].value, DV_NAME[set.dv_type % NDV]); k[i].v = set.dv_type % NDV; k[i].max = NDV - 1; }
             else { uint32_t v = i == 1 ? set.dv_amt : i == 2 ? set.dv_tone : set.dv_mix; fmt_u(k[i].value, v); k[i].v = v; k[i].max = 127; }
+        } else if (page == PG_ENGINE && !layer && !SMK_PAD_HELD) {   /* (RAIN 78) */
+            static const char *const EL[4] = {"QUALITY", "CORES", "VOICES", ""};
+            k[i].label = EL[i];
+            k[i].present = i < 3u;
+            if (!i) { scat(k[i].value, set.hq ? "HQ" : "NORMAL"); k[i].v = set.hq & 1u; k[i].max = 1; }
+            else if (i == 1u) { scat(k[i].value, set.cores2 ? "2" : "1"); if ((uint32_t)cpu1_on() != (set.cores2 & 1u)) scat(k[i].value, " NEXT"); k[i].v = set.cores2 & 1u; k[i].max = 1; }
+            else if (i == 2u) { fmt_u(k[i].value, ctl_vlim < nv_n ? ctl_vlim : nv_n); k[i].v = (int32_t)(ctl_vlim < nv_n ? ctl_vlim : nv_n); k[i].max = NV; }
         } else if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {
             static const char *const GL[4] = {"TEMPO", "CLICK", "MIDI CH", "TUNE"};
             k[i].label = GL[i];
@@ -1635,7 +1656,7 @@ static void draw_page(void)
             c1_tag2[5] = (char)('0' + (c1_reached < 3u ? c1_reached : 0u));
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
             cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int == 2u ? " MST" : set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : (page == PG_GLOBAL || page == PG_ENGINE) && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
         }
     }
 }
@@ -2846,6 +2867,9 @@ static void midi_in(uint32_t notes_only)
             continue;
         }
         if (!ctl_mpe_range && set.midi_ch && ch != set.midi_ch) continue;   /* (RAIN: MPE's master is channel 1) */
+        if (ctl_mpe_range && ch != 1u && ch != set.midi_ch && (set.mpe_lo > 2u || set.mpe_hi < 16u)) continue;   /* (RAIN 78) MPE on
+                                                 * a part of the channels: the others are another FM-1's (two as one,
+                                                 * the voices doubled: A 2-9, B 10-16, the same MIDI to both) */
         if (kind == 0x90u && d2) {
             note_in(1, d1, d2);
             if (notes_shown()) dirty_steps = dirty_page = 1;
@@ -3010,8 +3034,7 @@ static void app_main(void)
         set.version = 0;
         {                                       /* (RAIN) the settings of an earlier RAIN (or OberVave's own): kept, the
                                                  * newer bytes from zero (their ok bytes then set the defaults below) */
-#define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-            const uint32_t SZ[16] = {sizeof set, SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)};
+            const uint32_t SZ[] = SET_SIZES;
             uint32_t z;
             for (z = 0; z < sizeof SZ / sizeof SZ[0]; z++) {   /* (RAIN 61: every size; was the first 9) */
                 set_rc = settings_load(&set, SZ[z]);
@@ -3076,6 +3099,9 @@ static void app_main(void)
         set.aux_ok = AUX_OK;
     }
     if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
+    if (set.hq_ok != HQ_OK || set.hq > 1u) { set.hq = 1; set.cores2 = 1; set.rain18_ok = RAIN18_OK; set.hq_ok = HQ_OK; }   /* (RAIN 78) HQ and
+                                                 * two cores at first (once: a failed start of the second core still
+                                                 * switches it off) */
     if (set.perf_ok != PERF_OK) { memset(set.pcut, 0, sizeof set.pcut); memset(set.pres, 0, sizeof set.pres); set.perf_ok = PERF_OK; }   /* (RAIN 71) */
     if (set.rain9_ok != RAIN9_OK) { memset(set.mm, 0, sizeof set.mm); set.mm_slot = 0; set.rain9_ok = RAIN9_OK; }   /* (RAIN 9) */
     if (set.rain4_ok != RAIN4_OK) { set.d1_pp = 0; set.rain4_ok = RAIN4_OK; }   /* (RAIN 4) mono, as rain4 */
@@ -3206,6 +3232,7 @@ static void app_main(void)
             uint32_t gi;
             for (gi = 0; gi < 4u; gi++)
                 if (page >= GF[gi] && page < (uint32_t)GF[gi] + GN[gi]) { np = GF[gi] + (page - GF[gi] + GN[gi] - 1u) % GN[gi]; break; }
+            if (page == PG_ENGINE) np = PG_MPE2;   /* (RAIN 78) ENGINE: back to CHANNELS */
             if (page == PG_MIXER || page == PG_PERFORM) {   /* (RAIN 72) HOME's round too: the MIXER's row before, from LEVEL
                                                  * to PERFORM, from PERFORM to MASTER */
                 static const char *const MR[8] = {"LEVEL", "PAN", "SEND PHASER", "SEND DELAY 1", "SEND REVERB", "SEND DRIVE", "MASTER", "SEND DELAY 2"};
@@ -3253,7 +3280,7 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 8);   /* (RAIN 51: + SUB OSC) */
                         else if (LL[k] == L_FX) np = cycle_page(PG_REVERB, 9);   /* (RAIN 65: REVERB first, PHASER last) */   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_MPE2 ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_ENGINE ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -3515,6 +3542,10 @@ static void app_main(void)
                 if (k == 0) set.dv_type = (uint8_t)clampi((int32_t)(set.dv_type % NDV) + (e > 0 ? 1 : -1), 0, NDV - 1);
                 else { uint8_t *v = k == 1 ? &set.dv_amt : k == 2 ? &set.dv_tone : &set.dv_mix; *v = (uint8_t)clampi((int32_t)*v + e * 2, 0, 127); }
                 mix_apply(); set_dirty = 1; set_t = fm1_ms;
+            } else if (page == PG_ENGINE && !layer && !SMK_PAD_HELD) {   /* (RAIN 78) */
+                if (k == 0) { set.hq = e > 0 ? 1u : 0u; rain_apply(); say(set.hq ? "HQ: DRIVE AND FILTER AT 2X" : "QUALITY NORMAL"); }
+                else if (k == 1) { set.cores2 = e > 0 ? 1u : 0u; say(set.cores2 ? "2 CORES FROM THE NEXT POWER-ON" : "1 CORE FROM THE NEXT POWER-ON"); }
+                set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {   /* (a held layer has the knobs, on every page) */
                 if (k == 0) { set.tempo = (uint8_t)clampi(set.tempo + e, 40, 240); ctl_tempo = set.tempo; }
                 else if (k == 1) set.click = (uint8_t)clampi((int32_t)(set.click % NCLICK) + (e > 0 ? 1 : -1), 0, NCLICK - 1);
@@ -3824,7 +3855,7 @@ static void app_main(void)
             } else if (page == PG_MPE2 && c1_why) {   /* (RAIN 22) why the second core failed, instead of the voice LEDs */
                 if (leds_q != 0xC1C1C1C1u) { leds_q = 0xC1C1C1C1u; ui_hints(c1_text, c1_text2, C_RED); }
             } else if (q != leds_q) { leds_q = q; draw_leds(); }
-            if (page == PG_GLOBAL && fm1_ms - t_page >= 250u) dirty_page = 1;
+            if ((page == PG_GLOBAL || page == PG_ENGINE) && fm1_ms - t_page >= 250u) dirty_page = 1;
         }
         if (page == PG_MATRIX && !layer) {      /* (RAIN 9) the matrix's list instead of the scope */
             if (dirty_steps && fm1_ms - t_steps >= 30u) { dirty_steps = 0; t_steps = fm1_ms; draw_mm_list(); }

@@ -450,14 +450,36 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             o[i] = 0;
         UAC_ONLY(uac_render_start());
         app_audio(o, HALF_FRAMES);
-        for (i = 0; i < HALF_WORDS; i++) {
-            int32_t v = (o[i] * master_q12) >> 12;
-            o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+        {   /* (RAIN 78) the speaker's DAC takes 7 bits below the 16 (the <<7): MASTER's gain keeps them (before, a quiet
+             * MASTER cut the resolution: a 16-bit value scaled down and rounded); a DC blocker (~3 Hz) takes away the
+             * offset the effects' tails leave (~-70 dB) below ~1 Hz; USB gets the 16 bits with a triangular dither of one step */
+            static int64_t dc[2];               /* Q20: the blocker's state (Q7 << 13: no dead band) */
+            static uint32_t rnd = 0x9E3779B9u;
+            int32_t m = master_q12;
+            for (i = 0; i < HALF_WORDS; i++) {
+                int32_t v = (o[i] * m) >> 5;    /* Q7 */
+                int64_t *z = &dc[i & 1u];
+                v = v > (32767 << 7) ? 32767 << 7 : v < -(32767 << 7) ? -(32767 << 7) : v;
+                *z += v - (int32_t)(*z >> 13);
+                v -= (int32_t)(*z >> 13);
+                o[i] = v > (32767 << 7) ? 32767 << 7 : v < -(32767 << 7) ? -(32767 << 7) : v;
+            }
+#if FELUCCA_UAC
+            for (b = 0; b < HALF_FRAMES; b += 32u) {
+                int32_t u[64];
+                for (i = 0; i < 64u; i++) {
+                    int32_t d;
+                    rnd ^= rnd << 13; rnd ^= rnd >> 17; rnd ^= rnd << 5;
+                    d = (int32_t)(rnd & 127u) + (int32_t)(rnd >> 25) - 127;   /* triangular, +-1 step (Q7) */
+                    d = (o[2u * b + i] + d + 64) >> 7;
+                    u[i] = d > 32767 ? 32767 : d < -32767 ? -32767 : d;
+                }
+                uac_tap(u, 32u);                /* the computer records what the speaker plays */
+            }
+#else
+            (void)rnd; (void)b;
+#endif
         }
-        for (b = 0; b < HALF_FRAMES; b += 32u)
-            UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
-        for (i = 0; i < HALF_WORDS; i++)
-            o[i] <<= 7;
         fm1_audio_ack_half();
     }
     in_audio = 0;

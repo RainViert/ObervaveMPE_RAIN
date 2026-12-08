@@ -1,0 +1,23 @@
+# (RAIN 78) two FM-1 as one: MPE on, member channels 9-16 (SELECT + white keys 9, 16 on the MPE page). A note on
+# channel 3 (another FM-1's) stays silent; one on channel 10 sounds; channel 1 (the master) still plays
+3000 midi 0xC0 42 0
+3100 btn 7
+3200 btn 7
+3300 btn 7
+3400 enc 2 1
+3420 enc 2 1
+3440 enc 2 1
+3460 enc 2 1
+3500 btndown 3
+3550 keys 0x4000
+3600 keys 0
+3650 keys 0x4000000
+3700 keys 0
+3750 btnup 3
+4050 midi 0x92 60 100
+4900 midi 0x82 60 0
+5350 midi 0x99 60 100
+6200 midi 0x89 60 0
+6650 midi 0x90 64 100
+7500 midi 0x80 64 0
+8000 end

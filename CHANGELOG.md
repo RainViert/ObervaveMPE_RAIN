@@ -3,6 +3,28 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain78 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- HQ: drive and filter at twice the rate (88.2 kHz) for the low-passes and the SEM (19-tap half-bands up and down,
+  flat to 15 kHz): high resonance, self-oscillation, high notes and heavy drive ring less metallic (on a driven saw
+  at C7 ~7 dB less between the harmonics). High-pass, band-pass and notch stay at the rate (a kit's hats keep their
+  hiss). Costs voices: the load guard goes down to 4 with HQ.
+- A new page ENGINE in GLO's round (after MPE + CHANNELS): QUALITY NORMAL / HQ (at once), CORES 1 / 2 (from the
+  next power-on), the VOICES the load guard allows now. SELECT goes back to CHANNELS.
+- Two cores and HQ from the start: on the first boot of rain78, and whenever no store or an older one is found
+  (rain71-77 started on one core after an update until the settings were saved again). A failed start of the second
+  core still switches it off, OCT+ held at power-on still starts on one.
+- Delays and the plate: the feedback keeps 8 bits below the sample (the tone's one-pole, the tank's damping, the
+  allpasses), the lines are written with error feedback: long dark repeats and tails fade smoothly instead of
+  graining and ending in a hanging hum. No more memory.
+- The output: MASTER's gain keeps the DAC's 7 extra bits (a quiet MASTER no longer costs resolution), a DC blocker
+  (~1 Hz), USB audio dithered (triangular, one step).
+- MPE on a part of the channels (MPE page, SELECT + two white keys): notes on the other channels are ignored (the
+  master channel 1 and the tracks' own channels still play). Two FM-1s as one with twice the voices: A 2-9, B 10-16,
+  the same MIDI to both.
+
 ## 3.5-rain77 – 2026-12-07
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

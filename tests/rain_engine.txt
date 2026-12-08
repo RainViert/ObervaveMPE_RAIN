@@ -1,0 +1,10 @@
+# (RAIN 78) GLO's round: GLOBAL, OUTPUT, MPE, MPE + CHANNELS, ENGINE (QUALITY HQ, CORES, VOICES); knob 1 down: NORMAL
+3000 btn 7
+3100 btn 7
+3200 btn 7
+3300 btn 7
+3400 btn 7
+3600 shot
+3700 enc 2 -1
+3900 shot
+4000 end
