@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain81 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The load guard plans ahead: it learns what a block costs without a voice (the effects) and what each voice adds
+  (the heaviest sound lately), and lets only as many sound as fit into 75 % of the block. Chords struck quickly one
+  after the other take the voices still ringing out instead of piling up (rain75-80 waited until 80 % was passed:
+  peaks over 5500 us with HQ). Over 85 % anyway: one voice fewer at once, as before. ENGINE's title shows the voices
+  it allows.
+
 ## 3.5-rain80 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

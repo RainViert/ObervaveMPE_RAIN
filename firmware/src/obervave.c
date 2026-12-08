@@ -38,14 +38,25 @@ static void app_audio(int32_t *out, uint32_t n)
     engine_audio(out, n);
 #ifndef OBV_HOST
     ui_render_us = (fm1_ticks() - t0) / FM1_TICKS_PER_US;
-    {   /* (RAIN 75) the load guard: over 80 % of the block's time, one voice fewer at once (8 at least ... 6 if even
-         * that is too much); under 60 % for a while, one more again */
-        static uint32_t calm;
-        uint32_t budget = n * 1000000u / FS, act = 0, v;
+    {   /* (RAIN 81) the load guard, ahead of time: it learns what the block costs without a voice (the effects: base)
+         * and what one voice adds (per_v: quick to rise, slow to fall: the heaviest sound lately counts), and lets
+         * only as many sound as fit into 75 % of the block. So a chord struck while the last one still rings out
+         * takes the released voices instead of piling up (rain75's guard waited for 80 % first: peaks over 5500 us).
+         * Over 85 % all the same (a sound heavier than learnt): one voice fewer at once, as before */
+        static uint32_t base = 1500u, per_v = 200u, up;
+        uint32_t budget = n * 1000000u / FS, act = 0, v, us = ui_render_us, vmin = ctl_hq ? 4u : 6u, lim;
         for (v = 0; v < NV; v++) act += vc[v].ae.stage != E_IDLE;
-        if (ui_render_us * 100u > budget * 80u) { if (act > (ctl_hq ? 4u : 6u) && ctl_vlim >= act) ctl_vlim = act - 1u; calm = 0; }   /* (RAIN 78: HQ down to 4) */
-        else if (ui_render_us * 100u < budget * 60u) { if (++calm > 200u && ctl_vlim < NV) { ctl_vlim++; calm = 0; } }
-        else calm = 0;
+        if (!act) base = (base * 7u + us) / 8u;
+        else if (us > base) {
+            uint32_t c = (us - base) / act;
+            per_v = c > per_v ? (per_v + 3u * c) / 4u : (per_v * 255u + c) / 256u;
+        }
+        lim = budget * 75u / 100u > base ? (budget * 75u / 100u - base) / (per_v ? per_v : 1u) : 0u;
+        if (lim < vmin) lim = vmin;
+        if (lim > NV) lim = NV;
+        if (us * 100u > budget * 85u && act > vmin && ctl_vlim >= act) { ctl_vlim = act - 1u; up = 0; }
+        else if (lim < ctl_vlim) { ctl_vlim = lim; up = 0; }
+        else if (lim > ctl_vlim && ++up > 100u) { ctl_vlim++; up = 0; }   /* (up again slowly: ~0.6 s a voice) */
     }
 #endif
 }
