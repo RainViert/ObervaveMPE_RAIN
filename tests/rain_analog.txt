@@ -1,0 +1,29 @@
+# (RAIN 80) ENGINE ANALOG: a saw chord dry, then ANALOG up (knob 2) and the same chord: thicker, as loud for quiet
+3000 midi 0xC0 80 0
+3050 midi 0xB0 80 0
+3060 midi 0xB0 76 0
+3070 midi 0xB0 74 110
+3100 btn 7
+3150 btn 7
+3200 btn 7
+3250 btn 7
+3300 btn 7
+3400 midi 0x90 48 110
+3400 midi 0x90 55 110
+3400 midi 0x90 60 110
+3400 midi 0x90 64 110
+4600 midi 0x80 48 0
+4600 midi 0x80 55 0
+4600 midi 0x80 60 0
+4600 midi 0x80 64 0
+5000 enc 3 40
+5200 shot
+5400 midi 0x90 48 110
+5400 midi 0x90 55 110
+5400 midi 0x90 60 110
+5400 midi 0x90 64 110
+6600 midi 0x80 48 0
+6600 midi 0x80 55 0
+6600 midi 0x80 60 0
+6600 midi 0x80 64 0
+7200 end

@@ -100,11 +100,13 @@ static struct {
                                                  * track's AUX ENV (A D S R); aux_ok = AUX_OK. With the slots */
     int8_t pcut[NTRK], pres[NTRK]; uint8_t perf_ok;   /* (RAIN 71) PERFORM's CUTOFF / RESO offsets per track; perf_ok = PERF_OK */
     uint8_t hq, hq_ok;                          /* (RAIN 78) ENGINE: 1 = HQ (drive and filter at twice the rate); hq_ok = HQ_OK */
+    uint8_t analog, an_ok;                      /* (RAIN 80) ENGINE ANALOG 0..127: each voice's saturation after its filter */
 } set;
 #define HQ_OK 0xC3u
+#define AN_OK 0xD4u
 /* (RAIN) the sizes the settings had, the newest first: an earlier RAIN's are read, the newer bytes then from zero */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-#define SET_SIZES {sizeof set, SET_AT(hq), SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)}
+#define SET_SIZES {sizeof set, SET_AT(analog), SET_AT(hq), SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)}
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
 #define KIT_OK 0x4Bu
@@ -200,6 +202,7 @@ static void rain_apply(void)                    /* (RAIN) the settings into the 
 {
     ctl_clk_master = set.sync_int == 2u;        /* (RAIN 62) */
     ctl_hq = set.hq & 1u;                       /* (RAIN 78) */
+    ctl_analog = set.analog & 127u;             /* (RAIN 80) */
     ctl_pha_type = set.pha_type & 1u; ctl_pha_fb = set.pha_fb & 127u;   /* (RAIN 65) */
     {   uint32_t t; for (t = 0; t < NTRK && t < NPART; t++) { ctl_pcut[t] = (int8_t)clampi(set.pcut[t], -64, 64); ctl_pres[t] = (int8_t)clampi(set.pres[t], -64, 64); } }   /* (RAIN 71) */
     {   uint32_t t, j; for (t = 0; t < NTRK && t < NPART; t++) for (j = 0; j < 4u; j++) ctl_aux[t][j] = j == 2u ? set.aux[t][j] & 127u : (set.aux[t][j] > 254u ? 254u : set.aux[t][j]); }
@@ -389,6 +392,13 @@ static void prog_get(uint32_t n, patch_t *p)    /* program n: the user's, else t
     n %= NPROG;
     if (psect[n / PS_N].used[n % PS_N]) *p = psect[n / PS_N].p[n % PS_N];
     else patch_from_factory(p, n < NFACT ? &FACTORY[n] : n < NFACT + NVIBE ? &FACT_VIBE[n - NFACT] : n == NFACT + NVIBE ? &FACT_KIT : n - (NFACT + NVIBE + 1u) < NDRUMS ? &FACT_DRUMS[n - (NFACT + NVIBE + 1u)] : n == NFACT + NVIBE + 1u + NDRUMS ? &FACT_SKIT : &FACT_INIT);   /* (RAIN 28/30) 71 DRUM KIT, 72-75 drums, 76 SOUND KIT */
+}
+static const char *eng_txt(void)                /* (RAIN 80) ENGINE's title line: the voices the load guard allows now */
+{
+    static char b[12];
+    uint32_t n = ctl_vlim < nv_n ? ctl_vlim : nv_n;
+    b[0] = 0; fmt_u(b, n); scat(b, " VOICES");
+    return b;
 }
 static void fmt_sec(char *s, uint32_t ms)       /* (RAIN 66) 0.375s, 2.40s, 12.4s */
 {
@@ -1479,12 +1489,17 @@ static void draw_page(void)
             if (i == 0) { scat(k[i].value, DV_NAME[set.dv_type % NDV]); k[i].v = set.dv_type % NDV; k[i].max = NDV - 1; }
             else { uint32_t v = i == 1 ? set.dv_amt : i == 2 ? set.dv_tone : set.dv_mix; fmt_u(k[i].value, v); k[i].v = v; k[i].max = 127; }
         } else if (page == PG_ENGINE && !layer && !SMK_PAD_HELD) {   /* (RAIN 78) */
-            static const char *const EL[4] = {"QUALITY", "CORES", "VOICES", ""};
+            static const char *const EL[4] = {"QUALITY", "ANALOG", "CORES", "LOAD"};   /* (RAIN 80: + ANALOG, LOAD) */
             k[i].label = EL[i];
-            k[i].present = i < 3u;
+            k[i].present = 1;
             if (!i) { scat(k[i].value, set.hq ? "HQ" : "NORMAL"); k[i].v = set.hq & 1u; k[i].max = 1; }
-            else if (i == 1u) { scat(k[i].value, set.cores2 ? "2" : "1"); if ((uint32_t)cpu1_on() != (set.cores2 & 1u)) scat(k[i].value, " NEXT"); k[i].v = set.cores2 & 1u; k[i].max = 1; }
-            else if (i == 2u) { fmt_u(k[i].value, ctl_vlim < nv_n ? ctl_vlim : nv_n); k[i].v = (int32_t)(ctl_vlim < nv_n ? ctl_vlim : nv_n); k[i].max = NV; }
+            else if (i == 1u) { uint32_t a = set.analog & 127u; if (a) { fmt_u(k[i].value, (a * 100u + 63u) / 127u); scat(k[i].value, "%"); } else scat(k[i].value, "OFF"); k[i].v = (int32_t)a; k[i].max = 127; }
+            else if (i == 2u) { scat(k[i].value, set.cores2 ? "2" : "1"); if ((uint32_t)cpu1_on() != (set.cores2 & 1u)) scat(k[i].value, " NEXT"); k[i].v = set.cores2 & 1u; k[i].max = 1; }
+            else {                              /* the render time of an audio half: us, the arc its share of 5800 */
+                uint32_t us = ui_render_us;
+                fmt_u(k[i].value, us); scat(k[i].value, "us");
+                k[i].v = (int32_t)(us > 5800u ? 5800u : us); k[i].max = 5800;
+            }
         } else if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {
             static const char *const GL[4] = {"TEMPO", "CLICK", "MIDI CH", "TUNE"};
             k[i].label = GL[i];
@@ -1662,8 +1677,8 @@ static void draw_page(void)
             static char c1_tag2[8] = "1C-2.0";   /* (RAIN 21) 1C-2.N: core 1 got to N (0 never ran, 1 its entry, 2 its loop) */
             c1_tag2[5] = (char)('0' + (c1_reached < 3u ? c1_reached : 0u));
             static char cpu[24];                /* the GLOBAL page: the render time of an audio half (budget 5800 us), SYNC */
-            cpu[0] = 0; fmt_u(cpu, ui_render_us); scat(cpu, "us"); scat(cpu, set.sync_int == 2u ? " MST" : set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
-            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : (page == PG_GLOBAL || page == PG_ENGINE) && !layer ? cpu : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
+            cpu[0] = 0; scat(cpu, "SYNC"); scat(cpu, set.sync_int == 2u ? " MST" : set.sync_int ? " INT" : ctl_ext_quarter ? " CLK" : " AUTO"); scat(cpu, cpu1_on() ? " 2C" : " 1C");   /* (RAIN 17) the cores */
+            ui_page(t, k, seq_shown() && work_dirty() ? "NOT SAVED" : seq_shown() && pat_edited ? "EDITED" : page == PG_GLOBAL && !layer ? cpu : page == PG_ENGINE && !layer ? eng_txt() : page == PG_OUTPUT && !layer ? LK_NAME[set.link % 3u] : page == PG_MPE && !layer ? mpe_ch_txt() : page == PG_MPE2 && !layer ? (set.cores2 ? "2C" : c1_why == 1 ? "1C-1" : c1_why == 2 ? c1_tag2 : c1_why == 3 ? "1C-3" : c1_why == 4 ? "1C-4" : c1_why == 5 ? "1C-5" : c1_why == 6 ? "1C-6" : "1C") : 0);
         }
     }
 }
@@ -3106,6 +3121,7 @@ static void app_main(void)
         set.aux_ok = AUX_OK;
     }
     if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
+    if (set.an_ok != AN_OK || set.analog > 127u) { set.analog = 0; set.an_ok = AN_OK; }   /* (RAIN 80) off: the sounds as they were */
     if (set.hq_ok != HQ_OK || set.hq > 1u) { set.hq = 1; set.cores2 = 1; set.rain18_ok = RAIN18_OK; set.hq_ok = HQ_OK; }   /* (RAIN 78) HQ and
                                                  * two cores at first (once: a failed start of the second core still
                                                  * switches it off) */
@@ -3551,7 +3567,8 @@ static void app_main(void)
                 mix_apply(); set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_ENGINE && !layer && !SMK_PAD_HELD) {   /* (RAIN 78) */
                 if (k == 0) { set.hq = e > 0 ? 1u : 0u; rain_apply(); say(set.hq ? "HQ: DRIVE AND FILTER AT 2X" : "QUALITY NORMAL"); }
-                else if (k == 1) { set.cores2 = e > 0 ? 1u : 0u; say(set.cores2 ? "2 CORES FROM THE NEXT POWER-ON" : "1 CORE FROM THE NEXT POWER-ON"); }
+                else if (k == 1) { set.analog = (uint8_t)clampi((int32_t)(set.analog & 127u) + e * 2, 0, 127); rain_apply(); }
+                else if (k == 2) { set.cores2 = e > 0 ? 1u : 0u; say(set.cores2 ? "2 CORES FROM THE NEXT POWER-ON" : "1 CORE FROM THE NEXT POWER-ON"); }
                 set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_GLOBAL && !layer && !SMK_PAD_HELD) {   /* (a held layer has the knobs, on every page) */
                 if (k == 0) { set.tempo = (uint8_t)clampi(set.tempo + e, 40, 240); ctl_tempo = set.tempo; }

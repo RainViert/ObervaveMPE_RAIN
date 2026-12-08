@@ -257,6 +257,11 @@ static uint32_t nv_n = 8;                       /* (RAIN 59) the voices the allo
  * heavy patch with the full-rate reverb ran out of time ("verzerrt"): now the oldest gives way first */
 static volatile uint32_t ctl_vlim = NV;
 static volatile uint32_t ctl_hq;                /* (RAIN 78) ENGINE QUALITY HQ: each voice's drive and filter at twice the rate */
+static volatile uint32_t ctl_analog;            /* (RAIN 80) ENGINE ANALOG 0..127: a voice's saturation after its filter */
+/* (RAIN 80) ANALOG: as a voice's VCA and summing amp round off: a tanh, driven up to ~5x and made up again (loud
+ * notes and chords thicken and keep their level, quiet ones pass a little louder), a little off centre (even
+ * harmonics, as a real stage's bias). In vstage: with HQ at twice the rate too */
+typedef struct { int32_t g, b, sb, c; } an_t;   /* drive Q8, bias, softclip(bias), make-up Q12; g 0: off */
 /* (RAIN 78) HQ: the mix (at the rate) is raised to twice the rate by a 19-tap half-band (Kaiser 3: flat to 15 kHz,
  * -0.5 dB at 18 kHz; the images below -50 dB from 28 kHz), the drive, the filter and its knee run on both samples, the
  * same half-band takes it back down. Rings per voice (in the pool): the mix's last 16, the filter's last 32 */
@@ -959,7 +964,7 @@ static void voice_block(voice_t *v, uint32_t card)
 
 /* the input stage (DRIVE's gain, then a tanh: never a hard clip), the filter, its knee: one sample (RAIN 78: HQ runs it
  * twice a sample) */
-static inline __attribute__((always_inline)) int32_t vstage(voice_t *v, int32_t x, int32_t drv, uint32_t ft, int32_t morph_q)
+static inline __attribute__((always_inline)) int32_t vstage(voice_t *v, int32_t x, int32_t drv, uint32_t ft, int32_t morph_q, const an_t *an)
 {
     int32_t lp, bp, hp, y;
     x = sat_in((x * drv) >> 9);
@@ -975,7 +980,9 @@ static inline __attribute__((always_inline)) int32_t vstage(voice_t *v, int32_t 
         default: y = lp; break;
         }
     }
-    return sat_knee(y);
+    y = sat_knee(y);
+    if (an->g) y = ((softclip((((y >> 1) * an->g) >> 8) + an->b) - an->sb) * an->c) >> 12;   /* (RAIN 80) */
+    return y;
 }
 
 /* ---- the samples of one voice: oscillators -> mix -> input stage (drive) -> filter -> amp -> pan */
@@ -992,6 +999,15 @@ static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, in
     int32_t ls = g->lvls, hws = -65536;         /* (RAIN 51) the sub: OSC 1's step an octave or two down, a half-wave pulse */
     uint32_t sws = g->sub_w, is = inc1 >> g->sub_sh, ds = is >> 15;
     hq_t *hq = 0;
+    an_t an = {0, 0, 0, 0};
+    if (ctl_analog) {                           /* (RAIN 80) */
+        int32_t a = (int32_t)(ctl_analog & 127u);
+        an.g = 256 + a * 4;
+        an.b = a * 12;
+        an.sb = softclip(an.b);
+        an.c = (512 * 4096) / an.g;
+        an.c += an.c * a / 250;                 /* (a make-up: a loud chord stays within ~1 dB, quiet notes come up a little) */
+    }
     if (v->hq) {                                /* (RAIN 78) */
         hq = &hq_st[v - vc];
         if (!hq->on) { memset(hq, 0, sizeof *hq); hq->on = 1; }
@@ -1014,7 +1030,7 @@ static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, in
         if (ls) mix += osc_step(&v->os, is, ds, 0x80000000u, sws, sws == OSC_SIN ? 0 : hws, -1) * ls;   /* (RAIN 51) */
         if (ln) mix += ((int32_t)(xorshift(&v->noise) >> 16) - 32768) * ln;
         mix >>= 7;
-        if (!hq) y = vstage(v, mix >> 3, drv, ft, morph_q);
+        if (!hq) y = vstage(v, mix >> 3, drv, ft, morph_q, &an);
         else {                                  /* (RAIN 78) HQ */
             uint32_t xi = hq->xi = (hq->xi + 1u) & 15u, yi;
             const int32_t *x = hq->x;
@@ -1024,8 +1040,8 @@ static void voice_render(voice_t *v, int32_t *out, int32_t *sd, int32_t *sd2, in
             m = (HQ_C0 * (HX(4) + HX(5)) + HQ_C1 * (HX(3) + HX(6)) + HQ_C2 * (HX(2) + HX(7)) + HQ_C3 * (HX(1) + HX(8))
                  + HQ_C4 * (HX(0) + HX(9)) + 8192) >> 14;   /* half way between x[n-5] and x[n-4] (the taps x 2: the
                                                  * other phase is the sample itself) */
-            a = vstage(v, m, drv, ft, morph_q);
-            b = vstage(v, HX(4), drv, ft, morph_q);
+            a = vstage(v, m, drv, ft, morph_q, &an);
+            b = vstage(v, HX(4), drv, ft, morph_q, &an);
 #undef HX
             yi = hq->yi;
             hq->y[(yi + 1u) & 31u] = a;

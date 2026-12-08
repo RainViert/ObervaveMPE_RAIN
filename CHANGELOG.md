@@ -3,6 +3,18 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain80 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- ENGINE ANALOG (knob 2, OFF .. 100 %): each voice rounds off after its filter as an analog VCA and summing amp do:
+  a tanh driven up to ~5x, a little off centre (even harmonics), made up again so a loud chord keeps its level
+  (within ~1 dB) and quiet notes come up a little. Chords get denser and brighter. With HQ it runs at twice the
+  rate too. OFF at first: the sounds as they were.
+- ENGINE's LOAD (knob 4): the render time in us, the arc its share of the 5.8 ms an audio half has; the title line
+  shows the voices the load guard allows now. GLOBAL's title only says SYNC and the cores now (the us ran into the
+  page's name).
+
 ## 3.5-rain79 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
