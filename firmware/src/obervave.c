@@ -1313,7 +1313,7 @@ static void param_value(char *s, uint32_t p, uint32_t v)   /* <= 7 characters */
     switch (PDEF[p].kind) {
     case K_BIP: if (v < 64u) { scat(s, "-"); fmt_u(t, 64u - v); } else { scat(s, v > 64u ? "+" : ""); fmt_u(t, v - 64u); } scat(s, t); break;
     case K_ONOFF: scat(s, v ? "ON" : "OFF"); break;
-    case K_WAVE: scat(s, WAVE_NAME[v % 5u]); break;   /* (RAIN 51: + SINE) */
+    case K_WAVE: scat(s, WAVE_NAME[v % NWAVE]); break;   /* (RAIN 51: + SINE; RAIN 79: + TRI, MORPH) */
     case K_FTYPE: scat(s, FTYPE_NAME[v % NFTYPE]); break;
     case K_MODE: scat(s, MODE_NAME[v % 6u]); break;
     case K_LSHAPE: scat(s, LSHAPE_NAME[v % 6u]); break;
@@ -1493,6 +1493,13 @@ static void draw_page(void)
             else if (i == 1) { scat(k[i].value, CLICK_NAME[set.click % NCLICK]); k[i].v = set.click % NCLICK; k[i].max = NCLICK - 1; }
             else if (i == 2) { if (set.midi_ch) fmt_u(k[i].value, set.midi_ch); else scat(k[i].value, "OMNI"); k[i].v = set.midi_ch; k[i].max = 16; }
             else { scat(k[i].value, set.tune < 0 ? "-" : "+"); fmt_u(k[i].value + 1, (uint32_t)(set.tune < 0 ? -set.tune : set.tune)); scat(k[i].value, "c"); k[i].v = set.tune + 50; k[i].max = 100; k[i].bip = 1; }
+        } else if ((page == PG_OSC1 || page == PG_OSC2) && !layer && !SMK_PAD_HELD && i == 1u
+                   && trk_patch()->v[page == PG_OSC1 ? P_O1_WAVE : P_O2_WAVE] == W_MRP) {   /* (RAIN 79) MORPH: PW is the SHAPE */
+            static const char *const SHN[7] = {"SINE", "SIN-TRI", "TRI", "TRI-SAW", "SAW", "SAW-SQR", "SQUARE"};
+            uint32_t pp = page == PG_OSC1 ? P_O1_PW : P_O2_PW, v = trk_patch()->v[pp];
+            k[i].label = "SHAPE"; k[i].present = 1;
+            k[i].v = (int32_t)v; k[i].max = PDEF[pp].max;
+            scat(k[i].value, SHN[(v * 6u + 63u) / 127u]);
         } else if (page == PG_OSC1 && !layer && !SMK_PAD_HELD && i >= 2u) {   /* (RAIN 74) OSC 1's SEMI, FINE */
             const patch_t *sp = trk_patch();
             int32_t o = i == 2u ? px_o1_semi(sp) : px_o1_fine(sp), a = o < 0 ? -o : o;

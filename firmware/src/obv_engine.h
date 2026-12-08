@@ -770,8 +770,8 @@ static void block_globals(part_t *g)            /* a sound's derived numbers, on
     g->gain_q12 = (d * d) >> 2;                 /* (x CC 7 at the output: as VOLUME x CC 7 squared was) */
     g->pw1_base = ((uint32_t)pv[P_O1_PW] << 25) + (1u << 24);
     g->pw2_base = ((uint32_t)pv[P_O2_PW] << 25) + (1u << 24);
-    g->w1 = pv[P_O1_WAVE];
-    g->w2 = pv[P_O2_WAVE];
+    g->w1 = pv[P_O1_WAVE] == W_TRI ? OSC_TRI : pv[P_O1_WAVE] == W_MRP ? OSC_MRP : pv[P_O1_WAVE] & 7u;   /* (RAIN 79) */
+    g->w2 = pv[P_O2_WAVE] == W_TRI ? OSC_TRI : pv[P_O2_WAVE] == W_MRP ? OSC_MRP : pv[P_O2_WAVE] & 7u;
     g->ftype = pv[P_FTYPE];
     g->morph_q = pv[P_FMORPH];                  /* SEM: 0 LP, 64 notch, 127 HP */
     g->sync_on = pv[P_SYNC];

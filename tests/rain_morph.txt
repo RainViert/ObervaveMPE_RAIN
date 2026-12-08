@@ -1,0 +1,21 @@
+# (RAIN 79) OSC 1 MORPH (WAVE 6, CC 20), OSC 2 off (CC 24), filter open, dry: SHAPE (PW, CC 21) from SINE to SQUARE
+3000 midi 0xC0 80 0
+3050 midi 0xB0 80 0
+3060 midi 0xB0 76 0
+3070 midi 0xB0 74 127
+3080 midi 0xB0 71 0
+3090 midi 0xB0 20 127
+3100 midi 0xB0 24 0
+3110 midi 0xB0 21 0
+3200 midi 0x90 57 110
+4200 midi 0xB0 21 32
+4300 midi 0xB0 21 43
+4400 midi 0xB0 21 64
+5200 midi 0xB0 21 86
+5300 midi 0xB0 21 100
+5400 midi 0xB0 21 127
+6400 midi 0x80 57 0
+6500 midi 0xB0 4 0
+6600 btn 6
+6800 shot
+7000 end

@@ -64,6 +64,31 @@ typedef struct {
 #define OSC_SAW 1u
 #define OSC_PLS 2u
 #define OSC_SIN 4u                              /* (RAIN 51) a sine: no jump, nothing to correct */
+#define OSC_TRI 8u                              /* (RAIN 79) a triangle: no jump (its corners alias a little: 1/n^2) */
+#define OSC_MRP 16u                             /* (RAIN 79) MORPH, as the Neutron's SHAPE: pw is the shape, sine .. triangle
+                                                 * .. saw .. square, each a crossfade of two neighbours */
+
+/* (RAIN 79) the triangle in phase with the sine (x = ph - 1/2: rising through 0 at the middle), +-32768 */
+static inline __attribute__((always_inline)) int32_t osc_tri(int32_t x)
+{
+    return x <= -16384 ? -65536 - 2 * x : x >= 16384 ? 65534 - 2 * x : 2 * x;
+}
+static inline __attribute__((always_inline)) int32_t osc_sin(int32_t x)   /* a parabola, refined: sin to ~0.1 % */
+{
+    int32_t y = (4 * x * (32768 - (x < 0 ? -x : x))) >> 15;
+    return y + ((7373 * (((y * (y < 0 ? -y : y)) >> 15) - y)) >> 15);
+}
+/* MORPH's shape 0..65535 from pw (pw_mod keeps it within 2^26 .. 2^32 - 2^26): segment 0 sine-tri, 1 tri-saw,
+ * 2 saw-square; f the way into it, Q15 */
+static inline __attribute__((always_inline)) uint32_t mrp_pos(uint32_t pw, int32_t *f)
+{
+    int32_t s = (((int32_t)(pw >> 16) - 1024) * 33) >> 5;
+    uint32_t t;
+    s = s < 0 ? 0 : s > 65535 ? 65535 : s;
+    t = (uint32_t)s * 3u;
+    *f = (int32_t)(t & 0xFFFFu) >> 1;
+    return t >> 16;
+}
 
 static inline __attribute__((always_inline)) int32_t osc_naive(uint32_t ph, uint32_t pw, uint32_t wave)   /* -98304 .. 98303 */
 {
@@ -72,10 +97,17 @@ static inline __attribute__((always_inline)) int32_t osc_naive(uint32_t ph, uint
         v = (int32_t)(ph >> 16) - 32768;
     if (wave & OSC_PLS)                         /* saw(ph) - saw(ph + pw): a pulse with mean 0 */
         v += (int32_t)(ph >> 16) - (int32_t)((ph + pw) >> 16);
-    if (wave & OSC_SIN) {                       /* a parabola, refined: sin to ~0.1 % (no table, no FPU) */
-        int32_t x = (int32_t)(ph >> 16) - 32768, y = (4 * x * (32768 - (x < 0 ? -x : x))) >> 15;
-        y += (7373 * (((y * (y < 0 ? -y : y)) >> 15) - y)) >> 15;
-        v += y;
+    if (wave & OSC_SIN)                         /* a parabola, refined: sin to ~0.1 % (no table, no FPU) */
+        v += osc_sin((int32_t)(ph >> 16) - 32768);
+    if (wave & OSC_TRI)                         /* (RAIN 79) */
+        v += osc_tri((int32_t)(ph >> 16) - 32768);
+    if (wave & OSC_MRP) {                       /* (RAIN 79) the two neighbours of the shape, crossfaded */
+        int32_t f, x = (int32_t)(ph >> 16) - 32768, a, b;
+        uint32_t seg = mrp_pos(pw, &f);
+        if (seg == 0u) { a = osc_sin(x); b = osc_tri(x); }
+        else if (seg == 1u) { a = osc_tri(x); b = x; }
+        else { a = x; b = x < 0 ? -32768 : 32768; }   /* the square: saw(ph) - saw(ph + 1/2) */
+        v += (a * (32768 - f) + b * f) >> 15;
     }
     return v;
 }
@@ -95,26 +127,36 @@ static inline __attribute__((always_inline)) void osc_event(int32_t *prev, int32
 static inline __attribute__((always_inline)) int32_t osc_step(osc_t *o, uint32_t inc, uint32_t d, uint32_t pw,
                                                               uint32_t wave, int32_t hw, int32_t reset_t)
 {
-    uint32_t old = o->ph, ph = old + inc;
-    int32_t cur, out = o->prev;
+    uint32_t old = o->ph, ph = old + inc, pq = pw;
+    int32_t cur, out = o->prev, hr = 65536;
+    if (wave & OSC_MRP) {                       /* (RAIN 79) MORPH: its saw's and square's jumps, by their shares */
+        int32_t f, ws, wq;
+        uint32_t seg = mrp_pos(pw, &f);
+        ws = seg == 1u ? f : seg == 2u ? 32768 - f : 0;
+        wq = seg == 2u ? f : 0;
+        hw = -2 * (ws + wq);                    /* (-65536 x the share, Q15) */
+        hr = 2 * wq;
+        pq = 0x80000000u;                       /* the square's second saw, half a turn on */
+        if (hr) wave |= OSC_PLS << 8;           /* (a marker: the rise below; osc_naive ignores bit 9) */
+    }
     if (reset_t < 0 || !d) {
         cur = osc_naive(ph, pw, wave);
-        if (ph < inc && d)                      /* wrapped: the saw(s) drop */
+        if (ph < inc && d && hw)                /* wrapped: the saw(s) drop */
             osc_event(&out, &cur, hw, (int32_t)(ph / d));
-        if ((wave & OSC_PLS) && ph + pw < inc && d)   /* the subtracted saw wraps: the pulse rises */
-            osc_event(&out, &cur, 65536, (int32_t)((ph + pw) / d));
+        if ((wave & (OSC_PLS | OSC_PLS << 8)) && ph + pq < inc && d)   /* the subtracted saw wraps: the pulse rises */
+            osc_event(&out, &cur, hr, (int32_t)((ph + pq) / d));
     } else {
         uint32_t at = ph - d * (uint32_t)reset_t;   /* the phase at the reset instant */
         int32_t t;
         ph = d * (uint32_t)reset_t;             /* reset, then reset_t on */
         cur = osc_naive(ph, pw, wave);
-        if (at < old) {                         /* ph wrapped on the way to the reset */
+        if (at < old && hw) {                   /* ph wrapped on the way to the reset */
             t = (int32_t)(at / d) + reset_t;
             osc_event(&out, &cur, hw, t > 32767 ? 32767 : t);
         }
-        if ((wave & OSC_PLS) && at + pw < old + pw) {   /* ph + pw wrapped on the way to the reset */
-            t = (int32_t)((at + pw) / d) + reset_t;
-            osc_event(&out, &cur, 65536, t > 32767 ? 32767 : t);
+        if ((wave & (OSC_PLS | OSC_PLS << 8)) && at + pq < old + pq) {   /* ph + pw wrapped on the way to the reset */
+            t = (int32_t)((at + pq) / d) + reset_t;
+            osc_event(&out, &cur, hr, t > 32767 ? 32767 : t);
         }
         osc_event(&out, &cur, osc_naive(0, pw, wave) - osc_naive(at, pw, wave), reset_t);
     }

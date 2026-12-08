@@ -2,7 +2,9 @@
 # level 100) alone: an octave lower, odd harmonics only. SUB WAVE SINE: a sine an octave lower
 3000 midi 0xC0 79 0
 3200 btn 6
-3300 enc 2 3
+3300 enc 2 1
+3320 enc 2 1
+3340 enc 2 1
 3400 btn 6
 3500 enc 4 -127
 3600 midi 0x90 60 100
@@ -20,7 +22,9 @@
 5900 midi 0x80 60 0
 6000 btn 6
 6010 btn 6
-6100 enc 2 2
+6100 enc 2 1
+6110 enc 2 1
+6120 enc 2 1
 6150 shot
 6200 midi 0x90 60 100
 7000 midi 0x80 60 0

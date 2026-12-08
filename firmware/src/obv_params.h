@@ -50,7 +50,7 @@ enum {
 
 enum { K_NUM, K_BIP, K_ONOFF, K_WAVE, K_FTYPE, K_MODE, K_LSHAPE, K_LPHASE, K_TO, K_ARP, K_DIV, K_SEMI, K_MS, K_HZ,
        K_PCT, K_CUT, K_OCT, K_MORPH, K_DDIV, K_LDLY };   /* (RAIN 71: K_LDLY the LFO's delay in ms) */
-enum { W_OFF, W_SAW, W_PLS, W_BOTH, W_SIN };   /* (RAIN 51: SINE, = OSC_SIN's bit) */
+enum { W_OFF, W_SAW, W_PLS, W_BOTH, W_SIN, W_TRI, W_MRP, NWAVE };   /* (RAIN 51: SINE, = OSC_SIN's bit; RAIN 79: TRI, MORPH) */
 enum { F_LP12, F_HP12, F_BP12, F_NOTCH, F_LP24, F_SEM, NFTYPE };   /* SEM: LP .. notch .. HP by MORPH */
 enum { M_POLY, M_DUAL, M_UNISON, M_MONO, M_KIT, M_SKIT };   /* (RAIN 28) KIT: each key its own drum; (RAIN 30) SNDKIT: five keys, a program each */
 enum { L_TRI, L_SAW, L_RAMP, L_SQR, L_SH, L_RND };
@@ -68,11 +68,11 @@ typedef struct {
     uint8_t max, def, kind, cc;                 /* cc: a fixed MIDI CC, 0 = taken from 20 up in table order */
 } pdef_t;
 static const pdef_t PDEF[NPARAM] = {
-    [P_O1_WAVE] = {"WAVE", 4, W_SAW, K_WAVE, 0},
+    [P_O1_WAVE] = {"WAVE", NWAVE - 1, W_SAW, K_WAVE, 0},
     [P_O1_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O1_LVL] = {"LEVEL", 127, 110, K_NUM, 0},
     [P_NOISE] = {"NOISE", 127, 0, K_NUM, 0},
-    [P_O2_WAVE] = {"WAVE", 4, W_SAW, K_WAVE, 0},
+    [P_O2_WAVE] = {"WAVE", NWAVE - 1, W_SAW, K_WAVE, 0},
     [P_O2_PW] = {"PW", 127, 64, K_PCT, 0},
     [P_O2_LVL] = {"LEVEL", 127, 100, K_NUM, 0},
     [P_O2_SEMI] = {"SEMI", 48, 24, K_SEMI, 0},
@@ -133,7 +133,7 @@ static const pdef_t PDEF[NPARAM] = {
     [P_REV_MIX] = {"MIX", 127, 0, K_NUM, 0},
 };
 
-static const char *const WAVE_NAME[5] = {"OFF", "SAW", "PULSE", "SAW+PLS", "SINE"};
+static const char *const WAVE_NAME[NWAVE] = {"OFF", "SAW", "PULSE", "SAW+PLS", "SINE", "TRI", "MORPH"};
 static const char *const FTYPE_NAME[NFTYPE] = {"LP 12", "HP 12", "BP 12", "NOTCH", "LP 24", "SEM"};
 static const char *const MODE_NAME[6] = {"POLY", "DUAL", "UNISON", "MONO", "KIT", "SNDKIT"};
 static const char *const LSHAPE_NAME[6] = {"TRI", "SAW", "RAMP", "SQUARE", "S&H", "RANDOM"};

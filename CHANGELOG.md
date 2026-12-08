@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain79 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Two more waves for OSC 1 and OSC 2: TRI, and MORPH as on the Neutron: the PW knob becomes SHAPE and sweeps
+  SINE > TRI > SAW > SQUARE in one go (each step a crossfade of two neighbours, the saw's and the square's edges
+  anti-aliased by their share). LFO > PW, the matrix's O1 PW / O2 PW and MPE then move the shape: a wave that
+  breathes. Hard sync, X-MOD and the sub work with them as with the others.
+
 ## 3.5-rain78 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
