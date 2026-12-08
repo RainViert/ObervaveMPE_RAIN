@@ -109,7 +109,7 @@ static uint8_t fm1_led[FM1_NCOL];
                                   * (~180 Hz), ~1/5 of a lit LED; a glowing one stays brighter (~0.4) */
 #endif
 #ifndef FM1_GLOW_EVERY
-#define FM1_GLOW_EVERY 3u        /* (RAIN 70) and every 3rd frame (~300 Hz) a glowing LED is lit the whole tick: ~0.39 of a lit
+#define FM1_GLOW_EVERY 2u        /* (RAIN 82: 2, ~0.5; the audio's load had dimmed it again) (RAIN 70) and every 3rd frame (~300 Hz) a glowing LED is lit the whole tick: ~0.39 of a lit
                                   * one (rain63 ~0.17), no time waited for; the user: "only the unlit ones brighter" */
 #endif
 #define FM1__NS_T(ns) (((uint32_t)(ns) * FM1_TICKS_PER_US + 500u) / 1000u)   /* ns -> TIMER4 ticks */

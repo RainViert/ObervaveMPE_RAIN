@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain82 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The load guard (rain81) fills 85 % of the block now (was 75 %): NORMAL had room for more than 6 voices. Over 92 %
+  anyway: one voice fewer at once. Voices come back faster (two each ~0.1 s), and switching HQ guesses a voice's
+  cost anew at once: HQ off, the voices come back right away; HQ on, they go down before it can distort.
+- The glowing keys brighter again (lit every second scan: ~0.5 of a lit LED, was ~0.39).
+
 ## 3.5-rain81 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
