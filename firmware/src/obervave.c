@@ -2662,6 +2662,7 @@ static void note_in(uint32_t on, uint32_t note, uint32_t vel)
 #include "obv_smk.h"                            /* the SMK-37's pads, outer keys, faders, wheels, < >, FADER BANK */
 #endif
 
+static uint8_t glo_last = PG_GLOBAL;            /* (RAIN 84) GLO's round: the page it was left on */
 static uint32_t cycle_page(uint32_t first, uint32_t count)   /* a button steps through its pages */
 {
     if (page >= first && page < first + count) return first + (page - first + 1u) % count;
@@ -3317,7 +3318,9 @@ static void app_main(void)
                         } else if (LL[k] == L_EDIT && is_seq_page(page) && SV_ENTRY(seq_view)) seq_clear_cursor();
                         else if (LL[k] == L_EDIT) np = cycle_page(PG_OSC1, 8);   /* (RAIN 51: + SUB OSC) */
                         else if (LL[k] == L_FX) np = cycle_page(PG_REVERB, 9);   /* (RAIN 65: REVERB first, PHASER last) */   /* (RAIN: + DELAY +, DELAY 2, DELAY 2 +) */
-                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_ENGINE ? page + 1u : PG_GLOBAL;   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
+                        else if (LL[k] == L_GLO) np = page == PG_GLOBAL ? PG_OUTPUT : page >= PG_OUTPUT && page < PG_ENGINE ? page + 1u
+                                                       : page == PG_ENGINE ? PG_GLOBAL : glo_last;   /* (RAIN 84) from elsewhere: GLO's
+                                                 * page as it was left */   /* (RAIN 46: RECORD not in the round: SELECT + REC) */   /* (RAIN: GLOBAL, OUTPUT, MPE, MPE + CHANNELS) */
                         else if (is_seq_page(page) && seq_view == SV_SLOTS) { mem_do(); entry_reset(); }   /* MEMORY: SAVE does it */
                         else {                  /* SAVE tapped: MEMORY (the full-screen sequencer's last view) */
                             if (!is_seq_page(page)) { seq_back = page; np = PG_SEQ; }
@@ -3454,7 +3457,8 @@ static void app_main(void)
                 scope_state = 1; t_scope = 0; leds_q = 0xFFFFFFFFu;
             }
             entry_reset();
-            page = np; dirty_page = dirty_steps = 1; step_held = -1; audition_off(); hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu;
+            page = np; dirty_page = dirty_steps = 1;
+            if (page == PG_GLOBAL || (page >= PG_OUTPUT && page <= PG_ENGINE)) glo_last = (uint8_t)page;   /* (RAIN 84) */ step_held = -1; audition_off(); hints_key = 0xFFFFFFFFu; leds_q = 0xFFFFFFFFu;
         }
 
         /* encoders */

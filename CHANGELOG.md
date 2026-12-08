@@ -3,6 +3,17 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain84 – 2026-12-08
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- The two cores share the voices by measure: core 0 notes how long it waits for core 1 each step and hands core 1
+  fewer voices while it waits, more while it does not (was a third, fixed). The effects at the full rate (~2100 us
+  a half with nothing playing) made core 1 the slow one; now core 0 takes more of the voices: room for about one
+  more voice.
+- GLO remembers its page: from another page, GLO opens the page of its round it was left on (GLOBAL, OUTPUT, MPE,
+  MPE + CHANNELS, ENGINE); tapped there, it goes on as before.
+
 ## 3.5-rain83 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

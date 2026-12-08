@@ -1076,6 +1076,7 @@ static uint32_t snd_cur, fxq_ready, fxq_n, fxq_quarter;
  * before (the sends' other set, into fx_wet) and some of the voices, into a bus and sends of its own that core 0 adds
  * after waiting. Core 0 has done every voice's control first (voice_block): core 1 only renders */
 static uint8_t c1_vs[NV], c1_nv;
+static uint32_t c1_share = 85u;                 /* (RAIN 84) core 1's share of the voices, /256: learnt (was a third, fixed) */
 static uint32_t c1_fx, c1_set;
 static int32_t c1_bus[NPART][2u * CTL] __attribute__((section(".pool"))), c1_d[CTL], c1_d2[CTL], c1_r[CTL];   /* (RAIN 76: the bus in the pool) */
 static void c1_step(uint32_t b)
@@ -1191,7 +1192,7 @@ static void engine_audio(int32_t *out, uint32_t n)
         }
         if (pipe) {                             /* (RAIN 59) core 1: a third of the voices (the last ones) and the effects */
             uint32_t ran;
-            k1 = (na + 1u) / 3u;
+            k1 = (na * c1_share + 128u) >> 8;   /* (RAIN 84) as many as keep both cores busy alike */
             c1_nv = (uint8_t)k1;
             for (k = 0; k < k1; k++) c1_vs[k] = act[na - k1 + k];
             for (p = 0; p < NPART; p++) for (i = 0; i < 2u * CTL; i++) c1_bus[p][i] = 0;
@@ -1202,8 +1203,23 @@ static void engine_audio(int32_t *out, uint32_t n)
                 p = vv->part % NPART;
                 voice_render(vv, bus[p] + 2u * b, snd_d + b, snd_d2 + b, snd_r + b);
             }
+#ifndef OBV_HOST
+            {   /* (RAIN 84) core 0 waited for core 1 (its effects took longer than core 0's voices): core 1 a little
+                 * fewer voices; core 1 was done first: a little more. The heavy effects at the full rate made core 1
+                 * the slower one: core 0 waited ~a third of each block with 6 voices */
+                uint32_t tw = fm1_ticks(), w;
+                if (!ran || cpu1_wait() != 0) c1_step(b);   /* (core 1 refused or gave up: here) */
+                else kicked++;
+                w = (uint32_t)(fm1_ticks() - tw);
+                if (na > 1u) {
+                    if (w > 8u * FM1_TICKS_PER_US) { if (c1_share > 0u) c1_share--; }
+                    else if (c1_share < 170u) c1_share++;
+                }
+            }
+#else
             if (!ran || cpu1_wait() != 0) c1_step(b);   /* (core 1 refused or gave up: here) */
             else kicked++;
+#endif
             if (k1)
                 for (p = 0; p < NPART; p++) {
                     if (!(used >> p & 1u)) continue;

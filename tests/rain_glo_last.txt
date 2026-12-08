@@ -1,0 +1,8 @@
+# (RAIN 84) GLO remembers: GLOBAL, OUTPUT, MPE (3 taps), FX, GLO again: MPE (not GLOBAL)
+3000 btn 7
+3100 btn 7
+3200 btn 7
+3300 btn 2
+3400 btn 7
+3600 shot
+3700 end
