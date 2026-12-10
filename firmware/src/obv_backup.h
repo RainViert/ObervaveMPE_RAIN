@@ -78,7 +78,11 @@ static uint32_t bk_put_addr(uint8_t *o, uint32_t a)
     return 3;
 }
 
+#ifdef OBV_BACKUP_TEST
+static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w) { (void)p; (void)n; (void)out; (void)w; return 0; }
+#else
 static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w);   /* (RAIN 86) obv_xfer.h */
+#endif
 /* one request (the bytes between F0 and F7, header included) -> the reply in bk_out, its length (0: not ours).
  * (RAIN 86) Each request's exact length: another FM-1's replies (SEND, obv_xfer.h) are never taken for requests */
 static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
