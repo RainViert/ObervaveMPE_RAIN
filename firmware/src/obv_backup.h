@@ -79,6 +79,20 @@ static uint32_t bk_put_addr(uint8_t *o, uint32_t a)
 }
 
 #ifdef OBV_BACKUP_TEST
+static void bk_flush(void) {}
+#else
+static void bk_flush(void)                      /* (RAIN 89) programs SEND just brought, settings: RESTORE saves
+                                                 * nothing, and DONE starts again */
+{
+    uint32_t i;
+    for (i = 0; i < NPSECT; i++)
+        if (ps_dirty >> i & 1u) psect_save(i, &psect[i], sizeof psect[i]);
+    ps_dirty = 0;
+    if (set_dirty) settings_save(&set, sizeof set);
+    set_dirty = 0;
+}
+#endif
+#ifdef OBV_BACKUP_TEST
 static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w) { (void)p; (void)n; (void)out; (void)w; return 0; }
 #else
 static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w);   /* (RAIN 86) obv_xfer.h */
@@ -118,7 +132,10 @@ static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
         at = bk_addr(p + 4);
         w += bk_put_addr(bk_out + w, at);
         if ((at & 0xFFFu) || !bk_in_region(at, 0x1000u)) { bk_out[w++] = 1; break; }
-        if (!bk_lock) { bk_lock = 1; bk_drawn = 0; ctl_seq_run = 0; ctl_panic = 1; }
+        if (!bk_lock) {
+            bk_flush();                         /* (RAIN 89) what waits to be saved, first */
+            bk_lock = 1; bk_drawn = 0; ctl_seq_run = 0; ctl_panic = 1;
+        }
         fm1_wdt_feed();
         { uint32_t took; rc = flash_ok ? fl_erase4k(at, &took) : -1; }
         bk_out[w++] = rc ? 2u : 0u;

@@ -12,7 +12,7 @@
  * Replies and commands tell apart by their length (an echo of our own requests is never taken for an answer). */
 
 #define XF_NSEL (NPAT + 2u)                     /* KNOB 1 on SEND: slot 1-8, SOUNDS, ALL */
-enum { XF_IDLE, XF_HELLO, XF_PROG, XF_ERASE, XF_WRITE, XF_DONE };
+enum { XF_IDLE, XF_HELLO, XF_PROG, XF_ERASE, XF_WRITE, XF_DONE, XF_WAIT };
 static uint32_t xf_st, xf_t, xf_tries, xf_prog, xf_slot, xf_slots, xf_sect, xf_off, xf_reboot, xf_n, xf_total;
 static char xf_msg[32];
 
@@ -97,6 +97,13 @@ static void xf_next_write(void)                 /* the next 256 bytes of the slo
 
 static void xf_after_progs(void)                /* the programs sent: the slots, or the end */
 {
+    if (xf_slots && xf_st == XF_PROG) {        /* (RAIN 89) ALL: the other one writes the 99 programs to its flash
+                                                 * 2 s after the last one; a slot's erase would stop it before that
+                                                 * (RESTORE: no saving) and its answer was lost in the save (34 %) */
+        xf_st = XF_WAIT; xf_t = fm1_ms;
+        say("SOUNDS SENT: THE OTHER ONE SAVES");
+        return;
+    }
     if (xf_slots) {
         xf_slot = 0;
         while (!(xf_slots >> xf_slot & 1u)) xf_slot++;
@@ -140,6 +147,11 @@ static int xf_poll(void)
     const uint8_t *p;
     uint32_t n;
     if (xf_st == XF_IDLE) return 0;
+    if (xf_st == XF_WAIT) {                     /* (RAIN 89) */
+        if (fm1_ms - xf_t > 3000u) { xf_st = XF_ERASE; xf_after_progs(); }
+        if (ota_frame_get(&p, &n)) ota_frame_done();
+        return 1;
+    }
     if (ota_frame_get(&p, &n)) {
         if (n >= 5u && p[0] == BK_HDR0 && p[1] == BK_HDR1 && p[2] == BK_HDR2) {
             uint32_t c = p[3], want = xf_st == XF_HELLO ? 0u : xf_st == XF_PROG ? 8u : xf_st == XF_ERASE ? 2u : xf_st == XF_WRITE ? 3u : 4u;
@@ -194,7 +206,7 @@ static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w)
         set.mm_prog[prog][i].dst = raw[PATCH_BYTES + 3u * i + 1u];
         set.mm_prog[prog][i].amt = (int8_t)raw[PATCH_BYTES + 3u * i + 2u];
     }
-    set_dirty = 1;
+    set_dirty = 1; set_t = fm1_ms;              /* (RAIN 89) saved 2 s after the last one (was: after each) */
     for (t = 0; t < NTRK; t++)                  /* (a track on that program, unchanged: it hears it at once) */
         if (trk_prog[t] == prog && !trk_edited[t]) {
             live_p[t] = q; if (!t) fx_keep(&live_p[0]);

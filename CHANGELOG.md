@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain89 – 2026-12-10
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SEND ALL: after the 99 sounds the sender waits 3 s, and a restore's first erase writes whatever waits to be saved
+  (the sounds just received, the settings) before anything else. ALL stopped at 34 %: the slots' first erase came
+  while the other one was about to save the sounds (and a restore saves nothing, so they would have been lost at its
+  restart).
+
 ## 3.5-rain88 – 2026-12-10
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
