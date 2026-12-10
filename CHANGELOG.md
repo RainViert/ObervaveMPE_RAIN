@@ -3,6 +3,22 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain86 – 2026-12-10
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SEND: one FM-1 hands its sounds and slots to another over USB-MIDI, through a computer or a USB-MIDI host box (two
+  FM-1s are both USB devices; a cable between them alone does nothing). MEMORY, action SEND (after SOUND), KNOB 1:
+  SLOT 1-8 (that slot as saved, into the other's same slot), SOUNDS (the 99 programs with their matrices), ALL (the
+  programs and all eight slots). SAVE asks once, SAVE again sends; the screen counts the percent.
+  - The other one needs nothing set: sounds land at once (tracks on that program, unedited, hear them); slots are
+    written like a restore from the backup page and the other one starts again. Its own settings (MPE channels, sync,
+    ENGINE) stay.
+  - It asks first whether the other one is an OberVave with the same storage, and every request waits for its answer:
+    MIDI must be routed both ways. No answer: the send stops and says so.
+- The backup page's requests are checked for their exact length, so another FM-1's answers are never taken for
+  requests.
+
 ## 3.5-rain85 – 2026-12-08
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

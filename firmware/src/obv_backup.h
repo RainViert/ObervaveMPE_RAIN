@@ -78,7 +78,9 @@ static uint32_t bk_put_addr(uint8_t *o, uint32_t a)
     return 3;
 }
 
-/* one request (the bytes between F0 and F7, header included) -> the reply in bk_out, its length (0: not ours) */
+static int xf_rx_prog(const uint8_t *p, uint32_t n, uint8_t *out, uint32_t *w);   /* (RAIN 86) obv_xfer.h */
+/* one request (the bytes between F0 and F7, header included) -> the reply in bk_out, its length (0: not ours).
+ * (RAIN 86) Each request's exact length: another FM-1's replies (SEND, obv_xfer.h) are never taken for requests */
 static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
 {
     uint32_t w = 0, i, at, k;
@@ -89,6 +91,7 @@ static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
     switch (p[3]) {
     case 0: {
         const char *v = APP_VER;
+        if (n != 4u) return 0;
         bk_out[w++] = 1;
         bk_out[w++] = BOARD_SMK37 ? 1u : 0u;
         bk_out[w++] = (uint8_t)BK_NREG;
@@ -117,7 +120,7 @@ static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
         bk_out[w++] = rc ? 2u : 0u;
         break;
     case 3:
-        if (n < 8u) return 0;
+        if (n < 9u) return 0;
         at = bk_addr(p + 4);
         w += bk_put_addr(bk_out + w, at);
         rc = bk_unpack7(bk_buf, sizeof bk_buf, p + 7, n - 7u);
@@ -125,8 +128,12 @@ static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
         bk_out[w++] = flash_ok && !fl_write(at, bk_buf, (uint32_t)rc) ? 0u : 2u;
         break;
     case 4:
+        if (n != 4u) return 0;
         bk_out[w++] = 0;
         *reboot = 1;
+        break;
+    case 8:                                     /* (RAIN 86) a sound from another FM-1 */
+        if (!xf_rx_prog(p, n, bk_out, &w)) return 0;
         break;
     default:
         return 0;

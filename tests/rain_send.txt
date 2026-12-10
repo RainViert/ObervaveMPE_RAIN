@@ -1,0 +1,22 @@
+# (RAIN 86) MEMORY, action SEND (KNOB 2 to the end), KNOB 1: SLOT 1 .. SOUNDS .. ALL; SAVE asks, again: the host says no USB
+3000 btn 9
+3100 enc 3 1
+3120 enc 3 1
+3140 enc 3 1
+3160 enc 3 1
+3180 enc 3 1
+3200 enc 3 1
+3300 shot
+3400 enc 2 1
+3420 enc 2 1
+3440 enc 2 1
+3460 enc 2 1
+3480 enc 2 1
+3500 enc 2 1
+3520 enc 2 1
+3540 enc 2 1
+3600 shot
+3700 btn 9
+3800 btn 9
+3900 shot
+4000 end

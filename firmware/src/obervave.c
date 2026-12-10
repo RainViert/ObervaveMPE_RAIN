@@ -339,8 +339,10 @@ static uint16_t slot_len[NBLOB][NTRK];          /* the saved patterns' track len
  * everything: the four tracks' steps, their sounds, the mixer, the effects, MASTER. What plays is the working copy
  * of the slot loaded last (set.pat); only SAVE writes the flash. KNOB 1 / PRESETS the slot, KNOB 2 / SELECT the
  * action, SAVE does it; what throws unsaved changes away or overwrites another slot asks once more */
-enum { MA_SAVE, MA_LOAD, MA_COPY, MA_PASTE, MA_INIT, MA_SOUND, NMA };
-static const char *const MA_NAME[NMA] = {"SAVE", "LOAD", "COPY", "PASTE", "INIT", "SOUND"};
+enum { MA_SAVE, MA_LOAD, MA_COPY, MA_PASTE, MA_INIT, MA_SOUND, MA_SEND, NMA };   /* (RAIN 86: + SEND) */
+static const char *const MA_NAME[NMA] = {"SAVE", "LOAD", "COPY", "PASTE", "INIT", "SOUND", "SEND"};
+static uint32_t xf_sel;                         /* (RAIN 86) what SEND sends: slot 1-8, SOUNDS, ALL (obv_xfer.h) */
+static void xf_start(void);
 static uint32_t mem_act, mem_arm, mem_arm_t, prog_sel, leave_arm, leave_arm_t, clip_ok;   /* mem_arm: the action + 1 that asks;
                                                  * leave_arm: a pattern + 1 that was asked for with unsaved changes */
 static uint32_t pat_queue;   /* pat_queue: the next pattern + 1 (playing: on the next bar) */
@@ -2186,6 +2188,12 @@ static void mem_do(void)
         { psnd_t s; snd_init(&s); work_put(&pat_q, &s); }
         say("NEW: SAVE KEEPS IT");
         break;
+    case MA_SEND:                               /* (RAIN 86) to another FM-1 (obv_xfer.h): as saved */
+        if (xf_sel != 8u && work_dirty() && (xf_sel == set.pat || xf_sel == 9u)) {
+            if (!mem_ask(1, "NOT SAVED: THE SAVED ONE GOES? " NM_SAVE " AGAIN")) break;
+        } else if (!mem_ask(1, "OVERWRITES THE OTHER FM-1? " NM_SAVE " AGAIN")) break;
+        xf_start();
+        break;
     default: {                                  /* SOUND: the track's sound into a program (the 99 of the PRESETS) */
         uint32_t p = prog_sel % NPROG, t = seq_trk % NTRK, u;
         patch_t sp = live_p[t];
@@ -2217,6 +2225,7 @@ static void mem_turn(int32_t e, uint32_t what)  /* 0: the slot (SOUND: the progr
     mem_arm = 0;
     if (what) mem_act = (uint32_t)clampi((int32_t)mem_act + sg, 0, NMA - 1);
     else if (mem_act == MA_SOUND) prog_sel = (uint32_t)(((int32_t)(prog_sel % NPROG) + e + (int32_t)NPROG * 4) % (int32_t)NPROG);
+    else if (mem_act == MA_SEND) xf_sel = (uint32_t)clampi((int32_t)xf_sel + sg, 0, (int32_t)NPAT + 1);
     else slot_sel = (uint32_t)clampi((int32_t)slot_sel + sg, 0, NPAT - 1);
 }
 
@@ -2312,6 +2321,10 @@ static void seq_view_knob(knob_view_t *k, uint32_t i)
     k->bip = 0; k->v = 0; k->max = 0;
     if (seq_view == SV_SLOTS) {
         if (i == 0 && mem_act == MA_SOUND) { k->label = "PROGRAM"; fmt_u(v, prog_sel % NPROG + 1u); k->v = (int32_t)(prog_sel % NPROG); k->max = NPROG - 1; }
+        else if (i == 0 && mem_act == MA_SEND) {   /* (RAIN 86) */
+            k->label = "SEND"; k->v = (int32_t)xf_sel; k->max = NPAT + 1;
+            if (xf_sel < NPAT) { scat(v, "SLOT "); fmt_u(v + slen(v), xf_sel + 1u); } else scat(v, xf_sel == NPAT ? "SOUNDS" : "ALL");
+        }
         else if (i == 0) { fmt_u(v, slot_sel + 1u); k->v = (int32_t)slot_sel; k->max = NPAT - 1; }
         else if (i == 1u) { scat(v, MA_NAME[mem_act % NMA]); k->v = (int32_t)mem_act; k->max = NMA - 1; }
         return;
@@ -2601,11 +2614,15 @@ static void draw_seq_slots(void)                /* MEMORY */
             }
             p[i] = txt[i];
         }
-        ui_seq_slots(p, pat_used, slot_sel, set.pat, dirty, 0);
+        ui_seq_slots(p, pat_used, mem_act == MA_SEND ? (xf_sel < NPAT ? xf_sel : 0xFFu) : slot_sel, set.pat, dirty, 0);
     }
     l1[0] = l3[0] = 0;
     if (toast && fm1_ms - toast_t < 3000u) scat(l1, toast);
-    else if (mem_act == MA_SOUND) {
+    else if (mem_act == MA_SEND) {             /* (RAIN 86) */
+        if (xf_sel < NPAT) { scat(l1, "SLOT "); fmt_u(l1 + slen(l1), xf_sel + 1u); scat(l1, " TO THE OTHER FM-1"); }
+        else scat(l1, xf_sel == NPAT ? "THE 99 SOUNDS TO THE OTHER FM-1" : "SOUNDS + 8 SLOTS TO THE OTHER");
+        c = C_CREAM;
+    } else if (mem_act == MA_SOUND) {
         char l[2] = {TRK_L[seq_trk % NTRK], 0};
         scat(l1, "TRACK "); scat(l1, l); scat(l1, "'S SOUND INTO PROGRAM "); fmt_u(l1 + slen(l1), prog_sel % NPROG + 1u);
         c = C_CREAM;
@@ -2615,7 +2632,7 @@ static void draw_seq_slots(void)                /* MEMORY */
         if (clip_ok) scat(l1, "  CLIP");
         c = dirty ? C_RED : C_CREAM;
     }
-    scat(l3, mem_act == MA_SOUND ? NM_K1 " PROG  " NM_K2 " ACTION  " NM_SAVE ": DO" : NM_K1 " SLOT  " NM_K2 " ACTION  " NM_SAVE ": DO");
+    scat(l3, mem_act == MA_SOUND ? NM_K1 " PROG  " NM_K2 " ACTION  " NM_SAVE ": DO" : mem_act == MA_SEND ? NM_K1 " WHAT  " NM_K2 " ACTION  " NM_SAVE ": DO" : NM_K1 " SLOT  " NM_K2 " ACTION  " NM_SAVE ": DO");
     ui_mem_lines(l1, c, MA_NAME, NMA, mem_act, asking, l3);
 }
 
@@ -3056,6 +3073,7 @@ static void trk_clear(void)
 }
 #include "obv_link.h"                          /* (3.4) VIBE LINK: the FM-1 as the VIBE's controller */
 #include "obv_backup.h"                        /* (3.5) the backup page: programs, patterns, settings to a file and back */
+#include "obv_xfer.h"                          /* (RAIN 86) SEND: sounds and slots to another FM-1 */
 static void app_main(void)
 {
     uint32_t k, i, t_led = 0, t_scope = 0, t_page = 0, t_hdr = 0, leds_q = 1;
@@ -3228,6 +3246,7 @@ static void app_main(void)
             lcd_fill(0, 0, 240, 240, C_PANEL);
             dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; hints_key = leds_q = 0xFFFFFFFFu; scope_state = 1; t_scope = 0;
         }
+        xf_poll();                              /* (RAIN 86) a SEND under way: its answers */
         if (backup_poll()) { platform_poll(); continue; }   /* (3.5) a restore from the backup page: nothing else runs */
         platform_poll();
         if (set.link == 2u) { link_control(); continue; }   /* (3.4) VIBE LINK CONTROL: the panel is the VIBE's */
