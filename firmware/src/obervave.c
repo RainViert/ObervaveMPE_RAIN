@@ -3247,7 +3247,12 @@ static void app_main(void)
             dirty_hdr = dirty_page = dirty_steps = dirty_tags = 1; hints_key = leds_q = 0xFFFFFFFFu; scope_state = 1; t_scope = 0;
         }
         xf_poll();                              /* (RAIN 86) a SEND under way: its answers */
-        if (backup_poll()) { platform_poll(); continue; }   /* (3.5) a restore from the backup page: nothing else runs */
+        if (backup_poll()) {                    /* (3.5) a restore from the backup page: nothing else runs */
+            uint8_t st, d1, d2;
+            while (midi_get(&st, &d1, &d2)) { }   /* (RAIN 88) its MIDI dropped (clock, notes): left in the ring, they
+                                                 * filled it and the USB stopped taking packets, the restore's too */
+            platform_poll(); continue;
+        }
         platform_poll();
         if (set.link == 2u) { link_control(); continue; }   /* (3.4) VIBE LINK CONTROL: the panel is the VIBE's */
 

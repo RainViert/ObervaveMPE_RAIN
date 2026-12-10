@@ -3,6 +3,14 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain88 – 2026-12-10
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- RESTORE (from the backup page, or SEND from another FM-1) drops the MIDI that keeps coming in (clock, notes): it
+  stayed in the ring, filled it, and the USB stopped taking packets, the restore's own too (SEND stopped part way,
+  "NO ANSWER", the other one left on RESTORE).
+
 ## 3.5-rain87 – 2026-12-10
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
