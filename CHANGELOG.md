@@ -3,6 +3,15 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain87 – 2026-12-10
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- SEND works through: the installer's handshake check dropped every SysEx frame it did not know, and an answer that
+  came in between SEND's turn and the installer's was lost ("SEND STOPPED: NO ANSWER", the other one left on
+  RESTORE). The installer now leaves the backup protocol's frames alone; the backup page's check drops late answers
+  itself. A request with no answer is sent up to five times (was three).
+
 ## 3.5-rain86 – 2026-12-10
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

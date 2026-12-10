@@ -164,6 +164,8 @@ static uint32_t ota_take(void)
     uint32_t n, d, s = 0, i;
     if (!ota_frame_get(&p, &n))
         return 0;
+    if (n >= 3u && p[0] == 0x7Du && p[1] == 'O' && p[2] == 'B')
+        return 0;                                   /* (RAIN 87) the backup page's / another FM-1's: the app's to take */
     d = ota_unpack7(p, n, ota_dec, sizeof ota_dec);
     ota_frame_done();
     if (d < 7u || d > sizeof ota_dec || ota_dec[0] != 0 || ota_dec[1] != 0x59 || ota_rd24(ota_dec + 3) + 7u != d)

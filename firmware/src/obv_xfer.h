@@ -149,7 +149,7 @@ static int xf_poll(void)
         ota_frame_done();                       /* (everything else while we send: dropped) */
     }
     if (xf_st != XF_IDLE && fm1_ms - xf_t > (xf_st == XF_ERASE ? 2500u : 1200u)) {
-        if (++xf_tries > 2u || xf_st == XF_HELLO) xf_stop(xf_n ? "SEND STOPPED: NO ANSWER" : "NO ANSWER: OTHER FM-1 CONNECTED BOTH WAYS?");
+        if (++xf_tries > 4u || (xf_st == XF_HELLO && xf_tries > 2u)) xf_stop(xf_n ? "SEND STOPPED: NO ANSWER" : "NO ANSWER: OTHER FM-1 CONNECTED BOTH WAYS?");
         else xf_request();
     }
     return xf_st != XF_IDLE;

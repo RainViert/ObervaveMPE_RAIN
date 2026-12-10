@@ -159,17 +159,22 @@ static void bk_restart(void) {}
 #endif
 
 /* every main-loop pass, after mirror_poll, before platform_poll: 1 = a restore is under way (the loop does nothing else) */
+static uint32_t xf_st;                           /* (RAIN 87) obv_xfer.h: a SEND under way takes its answers itself */
 static int backup_poll(void)
 {
     const uint8_t *p;
     uint32_t n, w;
     int reboot = 0;
-    if (ota_frame_get(&p, &n) && (w = bk_handle(p, n, &reboot)) != 0) {
-        ota_frame_done();
+    if (ota_frame_get(&p, &n)) {
+        if ((w = bk_handle(p, n, &reboot)) != 0) {
+            ota_frame_done();
 #ifndef OBV_HOST
-        if (usb.config) ota_wire_send(bk_out, w);
+            if (usb.config) ota_wire_send(bk_out, w);
 #endif
-        if (reboot) bk_restart();
+            if (reboot) bk_restart();
+        } else if (!xf_st && n >= 3u && p[0] == BK_HDR0 && p[1] == BK_HDR1 && p[2] == BK_HDR2)
+            ota_frame_done();                   /* (RAIN 87) ours but no request (a late answer): dropped here, as
+                                                 * the installer no longer drops these (it lost SEND's answers) */
     }
     if (bk_lock && !bk_drawn) {
         bk_drawn = 1;
