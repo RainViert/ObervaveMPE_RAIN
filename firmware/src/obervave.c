@@ -124,12 +124,14 @@ static struct {
     int8_t pcut[NTRK], pres[NTRK]; uint8_t perf_ok;   /* (RAIN 71) PERFORM's CUTOFF / RESO offsets per track; perf_ok = PERF_OK */
     uint8_t hq, hq_ok;                          /* (RAIN 78) ENGINE: 1 = HQ (drive and filter at twice the rate); hq_ok = HQ_OK */
     uint8_t analog, an_ok;                      /* (RAIN 80) ENGINE ANALOG 0..127: each voice's saturation after its filter */
+    uint8_t rec_multi, rmu_ok;                  /* (RAIN 90) RECORD TRACKS: 0 ONE (the track chosen), 1 ALL (each its channel) */
 } set;
 #define HQ_OK 0xC3u
 #define AN_OK 0xD4u
+#define RMU_OK 0xE5u
 /* (RAIN) the sizes the settings had, the newest first: an earlier RAIN's are read, the newer bytes then from zero */
 #define SET_AT(f) ((uint32_t)((uint8_t *)&set.f - (uint8_t *)&set))
-#define SET_SIZES {sizeof set, SET_AT(analog), SET_AT(hq), SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)}
+#define SET_SIZES {sizeof set, SET_AT(rec_multi), SET_AT(analog), SET_AT(hq), SET_AT(pcut), SET_AT(pha_type), SET_AT(kit_lvl), SET_AT(mpe_lo), SET_AT(rec_own), SET_AT(rec_mode), SET_AT(kit_tune), SET_AT(kit), SET_AT(cores2), SET_AT(mm_prog), SET_AT(mm), SET_AT(d1_pp), SET_AT(d2_div), SET_AT(dly_mode), SET_AT(mpe)}
 #define RAIN10_OK 0xA1u
 #define RAIN18_OK 0xB2u
 #define KIT_OK 0x4Bu
@@ -312,7 +314,8 @@ static const char *rec_bar(uint32_t t);        /* (RAIN 39) */
 static const char *mpe_ch_txt(void);           /* (RAIN 53) */
 static uint32_t rec_down, rec_down_t, beat_seen, beat_t;   /* rec_down: REC held since rec_down_t */
 static uint32_t rec_wait;                       /* a track + 1 that REC waits for: it records from its start on the bar */
-static struct { uint16_t step; uint32_t t; } rec_open[128];   /* a recorded note still held: where and when it began */
+static struct { uint16_t step; uint8_t trk; uint32_t t; } rec_open[128];   /* a recorded note still held: where and when it
+                                                 * began, on which track (RAIN 90) */
 static pattern_t undo_pat __attribute__((section(".pool")));                      /* one level of undo: the pattern before the last pass / erase / clear */
 static uint32_t undo_ok;
 static uint8_t erase_on[128];                   /* notes erased while their key is held (EDIT + key, playing) */
@@ -1073,7 +1076,7 @@ static void roll_poll(void)
     for (n = 1; n < 128u; n++) {
         uint32_t s8, s0;
         step_t *st;
-        if (!rec_open[n].t || gi != (roll_last[n] + 1u) % ng) continue;
+        if (!rec_open[n].t || rec_open[n].trk != t || gi != (roll_last[n] + 1u) % ng) continue;
         roll_last[n] = (uint16_t)gi;
         s8 = gi * g8; s0 = (s8 >> 8) % len;
         rep_poll();
@@ -1087,9 +1090,10 @@ static void roll_poll(void)
             note_event_p(t, 0, snd, 0); note_event_p(t, 1, snd, roll_vel[n]); }
     }
 }
-static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
+static void rec_note_t(uint32_t t, uint32_t on, uint32_t note, uint32_t vel)   /* (RAIN 90: any track) */
 {
-    uint32_t t = seq_trk % NTRK, len = pat.trk[t].len, s0 = 0, n, k, held, sms, nudge = 0, sounding;
+    uint32_t len, s0 = 0, n, k, held, sms, nudge = 0, sounding;
+    t %= NTRK; len = pat.trk[t].len;
     note &= 127u; sounding = note;
     if (!len) return;
     if (ctl_count || rec_wait) return;          /* counting in, waiting for the bar: notes only sound */
@@ -1112,6 +1116,7 @@ static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
         step_add(st, note, vel);
         if (!was) st->nudge = (uint8_t)nudge;   /* (a chord keeps its first note's timing) */
         rec_open[note].step = (uint16_t)s0;
+        rec_open[note].trk = (uint8_t)t;
         rec_open[note].t = fm1_ms + 1u;         /* (+1: 0 means none) */
         roll_vel[note] = (uint8_t)vel;          /* (RAIN 76) a drum held: the roll goes on from here */
         roll_last[note] = (uint16_t)roll_gi(t, s0 * 256u + nudge * 2u);
@@ -1121,7 +1126,7 @@ static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
         return;
     }
     note = (uint32_t)clampi((int32_t)note - pat.trk[t].transp, 1, 127);
-    if (!rec_open[note].t) return;
+    if (!rec_open[note].t || rec_open[note].trk != t) return;
     if (live_p[t].v[P_MODE] >= M_KIT) { rec_open[note].t = 0; return; }   /* (RAIN 76) a drum: hits, never tied on */
     held = fm1_ms + 1u - rec_open[note].t;
     s0 = rec_open[note].step;
@@ -1146,6 +1151,8 @@ static void rec_note(uint32_t on, uint32_t note, uint32_t vel)
         st->gate = k + 1u < n ? GATE_TIE : 110;
     }
 }
+
+static void rec_note(uint32_t on, uint32_t note, uint32_t vel) { rec_note_t(seq_trk, on, note, vel); }
 
 /* a knob turned while REC records (the sequencer playing, the track on): its value onto the step the track plays now, in
  * the lane of that parameter (a new one if there is none yet, NLANE per track). While it turns, the player leaves the
@@ -1596,12 +1603,13 @@ static void draw_page(void)
             if (!i) { uint32_t t = (set.d1_pp >> 2 & 3u) % 3u; scat(k[i].value, t == 2u ? "REVERSE" : t ? "SPRING" : "PLATE"); k[i].v = t; k[i].max = 2; }
             else if (i == 1u) { uint32_t f = (set.d1_pp >> 2 & 3u) || cpu1_on(); scat(k[i].value, f ? "FULL" : "HALF"); k[i].v = f; k[i].max = 1; }
         } else if (page == PG_RECSET && !layer && !SMK_PAD_HELD) {   /* (RAIN 38) how REC records */
-            static const char *const RCL[4] = {"REC", "MPE", "MIDI IN", ""};
+            static const char *const RCL[4] = {"REC", "MPE", "MIDI IN", "TRACKS"};   /* (RAIN 90: + TRACKS) */
             k[i].label = RCL[i];
-            k[i].present = i < 3u;
+            k[i].present = 1;
             if (!i) { scat(k[i].value, set.rec_mode ? "REPLACE" : "OVERDUB"); k[i].v = set.rec_mode; k[i].max = 1; }
             else if (i == 1u) { scat(k[i].value, set.mpe_rec ? "TRACK" : "NOTES"); k[i].v = set.mpe_rec; k[i].max = 1; }
-            else if (i == 2u) { scat(k[i].value, set.rec_own ? "OWN CH" : "ALL CH"); k[i].v = set.rec_own; k[i].max = 1; }
+            else if (i == 2u) { scat(k[i].value, set.rec_own || set.rec_multi ? "OWN CH" : "ALL CH"); k[i].v = set.rec_own; k[i].max = 1; }
+            else { scat(k[i].value, set.rec_multi ? "ALL" : "ONE"); k[i].v = set.rec_multi; k[i].max = 1; }
         } else if (page == PG_MATRIX && !layer && !SMK_PAD_HELD) {   /* (RAIN 9) SLOT, SOURCE, DEST, AMOUNT of the track's */
             static const char *const XL[4] = {"SLOT", "SOURCE", "DEST", "AMOUNT"};
             const mm_slot_t *m = &set.mm[seq_trk % NTRK][set.mm_slot % MM_N];
@@ -2808,7 +2816,8 @@ static uint8_t midi_back[4];                    /* a message left for the main l
 static void rec_from(uint32_t t, uint32_t on, uint32_t note, uint32_t vel)
 {
     note &= 127u;
-    if (rec && t == seq_trk % NTRK && rec_keys()) { rec_note(on, note, vel); dirty_steps = 1; }
+    if (rec && (t == seq_trk % NTRK ? rec_keys() : set.rec_multi && !live_p[t % NTRK].v[P_ARP_MODE])) { rec_note_t(t, on, note, vel); dirty_steps = 1; }   /* (RAIN 90:
+                                                 * TRACKS ALL: every track from its own channel) */
     if (!on) ctl_live_hold[t % NTRK][note >> 5 & 3u] &= ~(1u << (note & 31u));   /* (let go: the sequencer's again) */
 }
 /* (RAIN 53) a channel (1..16) MPE's: MPE on and the channel within its member range */
@@ -2872,7 +2881,7 @@ static void midi_in(uint32_t notes_only)
         }
         if (st == 0xFCu) { ctl_seq_run = 0; ctl_ext_lock = 0; dirty_tags = dirty_steps = 1; continue; }
         if (st >= 0xF0u) continue;
-        if (rec && !set.rec_own && (kind == 0x80u || kind == 0x90u) && !(seq_trk % NTRK == 0u && MPE_CH(ch))) {
+        if (rec && !set.rec_own && !set.rec_multi && (kind == 0x80u || kind == 0x90u) && !(seq_trk % NTRK == 0u && MPE_CH(ch))) {
             /* (RAIN 40) REC armed or recording: a note on any channel plays and records on the track recording (track
              * A with MPE: its member channels keep their own way, with their expression) */
             if (kind == 0x90u && d2) note_in(1, d1, d2);
@@ -3163,6 +3172,7 @@ static void app_main(void)
         set.aux_ok = AUX_OK;
     }
     if (set.aux_ok != AUX_OK) { aux_defaults(); set.aux_ok = AUX_OK; }   /* (RAIN 65) */
+    if (set.rmu_ok != RMU_OK || set.rec_multi > 1u) { set.rec_multi = 0; set.rmu_ok = RMU_OK; }   /* (RAIN 90) ONE */
     if (set.an_ok != AN_OK || set.analog > 127u) { set.analog = 0; set.an_ok = AN_OK; }   /* (RAIN 80) off: the sounds as they were */
     if (set.hq_ok != HQ_OK || set.hq > 1u) { set.hq = 1; set.cores2 = 1; set.rain18_ok = RAIN18_OK; set.hq_ok = HQ_OK; }   /* (RAIN 78) HQ and
                                                  * two cores at first (once: a failed start of the second core still
@@ -3677,6 +3687,7 @@ static void app_main(void)
                 if (k == 0) set.rec_mode = e > 0 ? 1u : 0u;
                 else if (k == 1) set.mpe_rec = e > 0 ? 1u : 0u;
                 else if (k == 2) set.rec_own = e > 0 ? 1u : 0u;
+                else if (k == 3) { set.rec_multi = e > 0 ? 1u : 0u; say(set.rec_multi ? "REC: EVERY TRACK FROM ITS CHANNEL" : "REC: THE TRACK CHOSEN"); }
                 set_dirty = 1; set_t = fm1_ms;
             } else if (page == PG_MATRIX && !layer && !SMK_PAD_HELD) {   /* (RAIN 9) */
                 int32_t s1 = e > 0 ? 1 : -1;

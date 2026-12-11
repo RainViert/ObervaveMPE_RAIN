@@ -3,6 +3,16 @@
 OberVave for the M-VAVE FM-1 (and, as a beta, the M-Vave SMK-37). Newest first. Each release is on
 [GitHub](https://github.com/zvenson/obervave/releases) and on [the Firmware Hub](https://thefirmwarehub.com/firmware/obervave/).
 
+## 3.5-rain90 – 2026-12-11
+
+A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.
+
+- Multitrack recording: RECORD (SELECT held + REC), KNOB 4 TRACKS ONE / ALL. ALL: while REC records, every track
+  records from its own MIDI channel at once: track A from the MPE channels, B-D from CH B-D (MPE + CHANNELS). The
+  panel's keys and the master channel still record into the track chosen. MIDI IN shows OWN CH then.
+  - REPLACE, the expression (bend, pressure, slide) and the knob lanes stay with the track chosen; the other tracks
+    are recorded as OVERDUB, notes with their lengths. A track whose sound runs its arp is not recorded from MIDI.
+
 ## 3.5-rain89 – 2026-12-10
 
 A personal variant (RainViert/ObervaveMPE_RAIN), not an official OberVave release.

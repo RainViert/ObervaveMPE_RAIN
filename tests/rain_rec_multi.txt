@@ -1,0 +1,39 @@
+# (RAIN 90) RECORD TRACKS ALL: track A from the MPE channels, B from its own channel (CH B 16), at once
+3000 btn 7
+3050 btn 7
+3100 btn 7
+3150 btn 7
+3200 enc 3 1
+3230 enc 3 1
+3260 enc 3 1
+3290 enc 3 1
+3320 enc 3 1
+3350 enc 3 1
+3380 enc 3 1
+3410 enc 3 1
+3440 enc 3 1
+3470 enc 3 1
+3500 enc 3 1
+3530 enc 3 1
+3560 enc 3 1
+3590 enc 3 1
+3620 enc 3 1
+3650 enc 3 1
+3800 btndown 3
+3850 btn 13
+3900 btnup 3
+3950 enc 5 1
+4000 shot
+4100 btn 11
+4200 btn 13
+4500 midi 0x91 60 110
+4500 midi 0x9F 67 110
+4700 midi 0x81 60 0
+4700 midi 0x8F 67 0
+5200 midi 0x92 62 110
+5200 midi 0x9F 69 110
+5400 midi 0x82 62 0
+5400 midi 0x8F 69 0
+6400 btn 12
+6600 shot
+7000 end
